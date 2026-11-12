@@ -99,7 +99,7 @@
   .tb .status { display: flex; flex-direction: column; align-items: flex-end; flex: none; max-width: 96px; font-size: 11px; line-height: 1.25; text-align: right; }
   .tb .status span:empty { display: none; }
   .tb .search {
-    display: flex; align-items: center; gap: 8px; flex: none; width: 124px;
+    display: flex; align-items: center; gap: 8px; flex: none; width: 110px;
     background: var(--sunk); border: 0; border-radius: 9px; padding: 6px 12px;
     color: var(--ink-3); font-size: 14px; font-weight: 400;
   }
@@ -468,6 +468,32 @@
   .kv dt { font: 13px var(--ui); color: var(--ink-3); padding-top: 1px; }
   .kv dd { margin: 0; }
   dialog::backdrop { background: var(--shade); }
+  .dlg-foot { margin-top: 16px; text-align: right; }
+  #page-title { display: none; }
+
+  /* A tool as a page: the window it draws into, shown in place of the page instead of on top of it.
+     Its title sits on the page and the rest is one card, as on the other pages. */
+  dialog.page {
+    position: static; inset: auto; display: none; flex: 1; min-height: 0;
+    width: auto; max-width: none; height: auto; max-height: none; margin: 0;
+    padding: 26px 32px 60px; border: 0; border-radius: 0; box-shadow: none;
+    background: var(--bg); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent;
+    outline: none;
+  }
+  dialog.page[open] { display: block; }
+  dialog.page #page-title { display: block; margin-bottom: 18px; }
+  dialog.page #modal-body { background: var(--panel); border-radius: var(--r); padding: 20px 22px; max-width: 1240px; }
+  dialog.page #modal-body:empty { display: none; }
+  dialog.page #modal-body > h2:first-child:not([style]) { display: none; }
+  dialog.page #modal-body > h2:first-child:not([style]) + * { margin-top: 0; }
+  dialog.page .dlg-foot { display: none; }
+  @media (max-width: 760px) { dialog.page { padding: 16px 16px 60px; } }
+
+  /* a page comes in from the side it sits on in the bar */
+  @keyframes bc-in-r { from { opacity: 0; transform: translateX(26px); } }
+  @keyframes bc-in-l { from { opacity: 0; transform: translateX(-26px); } }
+  .in-r { animation: bc-in-r .36s var(--ease) both; }
+  .in-l { animation: bc-in-l .36s var(--ease) both; }
   .row { display: flex; gap: 8px; align-items: center; }
   .spin { display: inline-block; animation: sp 1s linear infinite; }
   @keyframes sp { to { transform: rotate(360deg); } }
@@ -749,28 +775,28 @@
   .td-group.trash { --pill-ink: var(--rust); }
   @media (max-width: 760px) { .td-board { grid-template-columns: 1fr; } .td-wrap { padding: 16px; } }
 
-  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .spin, .in-r, .in-l { animation: none; } .seg .thumb, .sw i, .sw i::after { transition: none; } }
 </style>
 <header class="tb">
   <h1 class="wm">Benchcraft</h1>
   <div class="segwrap">
-    <nav class="seg" id="pages" aria-label="Pages and tools">
+    <nav class="seg" id="pages" aria-label="Pages">
       <i class="thumb" aria-hidden="true"></i>
-      <button class="page" id="pg-today">Today</button>
-      <button class="page on" id="pg-notebook" aria-current="page">Notebook</button>
-      <button class="page" id="btn-todo">To-do</button>
-      <button class="gap" id="btn-bench">Bench</button>
-      <button id="btn-freezer">Freezer</button>
-      <button id="btn-lab">Lab</button>
-      <button id="btn-claims">Claims</button>
-      <button id="btn-week">Week</button>
-      <button id="btn-graph">Graph</button>
-      <button id="btn-calc">Calc</button>
-      <button class="gap" id="btn-pen">Pen</button>
-      <button id="btn-brief">Brief</button>
-      <button id="btn-slides">Slides</button>
+      <button data-page="today" id="pg-today">Today</button>
+      <button class="on" data-page="notebook" id="pg-notebook" aria-current="page">Notebook</button>
+      <button data-page="todo" id="btn-todo">To-do</button>
+      <button class="gap" data-page="bench" id="btn-bench">Bench</button>
+      <button data-page="freezer" id="btn-freezer">Freezer</button>
+      <button data-page="lab" id="btn-lab">Lab</button>
+      <button data-page="claims" id="btn-claims">Claims</button>
+      <button data-page="week" id="btn-week">Week</button>
+      <button data-page="graph" id="btn-graph">Graph</button>
+      <button data-page="calc" id="btn-calc">Calc</button>
+      <button data-page="brief" id="btn-brief">Brief</button>
+      <button data-page="slides" id="btn-slides">Slides</button>
     </nav>
   </div>
+  <button class="ghost sm" id="btn-pen" title="Write by hand in this entry">Pen</button>
   <div class="now-title" id="now-title"></div>
   <div class="stages" id="stages"></div>
   <div class="status"><span class="chainmark" id="chain"></span><span class="muted" id="where"></span></div>
@@ -815,8 +841,8 @@
 
 <div id="selpop"><span data-act="define">Define</span><span data-act="mark">Highlight</span></div>
 
-<dialog id="modal"><div id="modal-body"></div>
-  <div style="margin-top:16px;text-align:right"><button class="ghost" data-close>Close</button></div>
+<dialog id="modal"><h2 id="page-title"></h2><div id="modal-body"></div>
+  <div class="dlg-foot"><button class="ghost" data-close>Close</button></div>
 </dialog>
 
 <dialog id="askdlg">
