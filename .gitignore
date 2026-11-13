@@ -6,3 +6,5 @@ benchcraft.db
 audio/
 papers/
 data/
+.claude
+.claude-plugin
