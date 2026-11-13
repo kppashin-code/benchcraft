@@ -39,7 +39,3 @@ This will go through many iterations, but this is not an end-all replacement for
 I personally do a lot of work in voice memos. I think it's easier to sometimes voice-to-text transcribe. Speaking with a lot of fellow scientist friends, they mention a lot of times they're wearing gloves, so typing is not really fun. That was my goal for including voice memos and making sure that we have secure storage of transcripts, especially that Benchcraft itself will never summarize a voice note.
 
 I think that's potentially a future consideration I can do. This matters to me because privacy and security are utmost. I think the IP is especially very important to science. If you want to further augment it with other agents, then you can bring in connectors and different things like that, but it is never folded directly into the thing I'm going to be building.
-
-## Licence
-
-MIT.

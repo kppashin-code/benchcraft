@@ -48,8 +48,8 @@ let POLL = null;
 const readPref = (k) => { try { return localStorage.getItem("bc." + k) === "1"; } catch { return false; } };
 let PREFS = { guided: readPref("guided"), confidence: readPref("confidence") };
 function setPref(k, v) { PREFS[k] = v; try { localStorage.setItem("bc." + k, v ? "1" : "0"); } catch { /* storage blocked */ } }
-let PEN = { open: false, colour: "#021C45", size: 2.2, erase: false, strokes: [] };
-const INK_COLOURS = ["#021C45", "#1a56b8", "#a23b2c", "#24664f"];
+let PEN = { open: false, colour: "#1d1d1f", size: 2.2, erase: false, strokes: [] };
+const INK_COLOURS = ["#1d1d1f", "#0071e3", "#d70015", "#2a8556"];
 
 function strokeToPath(st) {
   const pts = st.points;
@@ -803,7 +803,7 @@ function renderChallenge(ch, c, resp) {
       ${ul(b.record_is_silent_on, "con")}` : ""}
   </div>
 
-  ${d ? `<div class="ai-block" style="border-left-color:var(--navy);background:var(--sunk)">
+  ${d ? `<div class="ai-block" style="border-color:transparent;background:var(--sunk)">
     <div class="who" style="color:var(--navy)">Where you and it diverge</div>
     <div class="small"><strong>Your reading maps to:</strong> ${esc(d.matches)}</div>
     ${(d.they_saw_that_you_missed || []).length ? `
@@ -2017,7 +2017,7 @@ $("#btn-folder").onclick = async () => {
   renderLog();
 };
 
-$("#btn-brief").onclick = async () => {
+async function openBrief() {
   $("#modal-body").innerHTML = `<h2>Supervisor brief</h2>
     <p class="small muted">${SPIN} Assembling from your record</p>`;
   modal.showModal();
@@ -2038,13 +2038,13 @@ $("#btn-brief").onclick = async () => {
         $("#brief-msg").innerHTML = out.url ? `Saved. <a href="${esc(out.url)}" target="_blank" rel="noopener">Open in Google Docs</a>` : "Saved to your Drive.";
       } catch (e) { $("#brief-msg").textContent = e.message; }
     };
-    $("#brief-slides").onclick = () => openSlides(PROJECT, EXP, FOLDERS, AI);
+    $("#brief-slides").onclick = () => setPage("slides");
   } catch (e) {
     $("#modal-body").innerHTML = `<h2>Supervisor brief</h2><div class="err">${esc(e.message)}</div>`;
   }
 };
 
-$("#btn-graph").onclick = async () => {
+async function openGraph() {
   const [g, cal] = await Promise.all([
     api(`/projects/${PROJECT.id}/graph`),
     api(`/projects/${PROJECT.id}/calibration`),
@@ -2090,8 +2090,7 @@ $("#btn-graph").onclick = async () => {
       </div>`).join("")}` : ""}`;
   $("#modal-body").querySelectorAll("[data-goto]").forEach(el => el.onclick = async () => {
     const node = g.nodes.find(n => n.commitment_id === +el.dataset.goto);
-    modal.close();
-    if (node) await openExperiment(node.id);
+    if (node) await toEntry(node.id);
   });
   modal.showModal();
 };
@@ -2310,10 +2309,10 @@ function reagentForm(r) {
   };
 }
 
-$("#btn-bench").onclick = openBench;
-$("#btn-freezer").onclick = () => { modal.classList.add("wide"); openFreezer(PROJECT.id, TODO_ON ? null : EXP, async () => { if (EXP && !TODO_ON) { EXP = await api(`/experiments/${EXP.id}`); } }); };
-$("#btn-slides").onclick = () => openSlides(PROJECT, TODO_ON ? null : EXP, FOLDERS, AI);
 modal.addEventListener("close", () => {
+  // a tool page that closed itself goes back to the page it was opened from
+  if (SKIP_CLOSE > 0) SKIP_CLOSE--;
+  else if (TOOL_PAGES[PAGE] && !modal.open) setPage(BASE);
   if (PROJECT) loadReagents();
   modal.classList.remove("wide");
   if (EXP && !TODO_ON && $("#main .card")) {
@@ -2415,7 +2414,6 @@ function drawCalc() {
   };
 }
 
-$("#btn-calc").onclick = openCalc;
 
 const NARROW = window.matchMedia("(max-width: 1080px)");
 function showPane(which) {
@@ -2440,7 +2438,8 @@ async function openHistory() {
 }
 
 // Search the whole notebook; entries open in place, other things open their tool.
-function openSearch() {
+async function openSearch() {
+  if (TOOL_PAGES[PAGE]) await setPage(BASE);
   modal.classList.remove("wide");
   $("#modal-body").innerHTML = `<h2>Search</h2>
     <input id="sr-q" placeholder="a line, a lot number, a phrase from a note" autocomplete="off">
@@ -2459,15 +2458,15 @@ function openSearch() {
       const r = res[+b.dataset.i];
       modal.close();
       if (r.experiment_id) { await setPage("notebook"); await openExperiment(r.experiment_id); return; }
-      if (r.tool === "bench") return openBench();
-      if (r.tool === "freezer") return $("#btn-freezer").click();
+      if (r.tool === "bench") return setPage("bench");
+      if (r.tool === "freezer") return setPage("freezer");
       if (r.tool === "todo") return setPage("todo");
       if (r.tool === "glossary") { TAB = "ref"; renderRail(); }
     });
   }
 }
 document.addEventListener("keydown", (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (!modal.open) openSearch(); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (!modal.open || TOOL_PAGES[PAGE]) openSearch(); }
 });
 
 // The week, compiled straight from the record, for supervision or your own Friday look back.
@@ -2565,9 +2564,8 @@ function welcome(settings) {
 // Agentic help is opt-in; when it is on, nothing waits for a locked view.
 function paintAi() {
   const b = $("#btn-ai");
-  b.classList.toggle("ai-on", AI);
+  b.classList.toggle("off", !AI);
   b.setAttribute("aria-pressed", String(AI));
-  b.textContent = AI ? "Agentic help: on" : "Agentic help: off";
   $("#btn-brief").hidden = !AI;
 }
 $("#btn-ai").onclick = async () => {
@@ -2593,34 +2591,119 @@ async function paintChain() {
   $("#where").textContent = m.mode === "local" ? "saved in this browser only" : m.error ? `sync problem: ${m.error}` : m.full ? "storage list is full" : "";
 }
 
-// Today and To-do take the whole width; the notebook comes back as it was left.
-let TODO_ON = false, PAGE = "notebook";
-async function setPage(page) {
+// The thumb in the bar slides to whichever page is open.
+function placeThumb() {
+  const seg = $("#pages"), on = seg.querySelector("button.on"), th = seg.querySelector(".thumb");
+  if (!on) { th.style.opacity = 0; return; }
+  const set = () => { th.style.opacity = 1; th.style.width = `${on.offsetWidth}px`; th.style.transform = `translateX(${on.offsetLeft}px)`; };
+  if (th.dataset.placed) return set();
+  // the first placement does not slide in from the edge
+  th.style.transition = "none"; set(); void th.offsetWidth; th.style.transition = ""; th.dataset.placed = "1";
+}
+// re-placed whenever the bar's own layout changes: a resize, a late font, a badge, a touch layout
+if ("ResizeObserver" in window) new ResizeObserver(placeThumb).observe($("#pages"));
+else window.addEventListener("resize", placeThumb);
+placeThumb();
+
+// Light or dark follows the system until the switch is used; the choice is then kept in this browser.
+const DARK = window.matchMedia("(prefers-color-scheme: dark)");
+const SUN = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
+const MOON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>`;
+const isDark = () => { const t = document.documentElement.getAttribute("data-theme"); return t ? t === "dark" : DARK.matches; };
+function paintTheme() {
+  const b = $("#btn-theme"), dark = isDark();
+  b.innerHTML = dark ? SUN : MOON;
+  b.title = dark ? "Light mode" : "Dark mode";
+  b.setAttribute("aria-label", `Switch to ${dark ? "light" : "dark"} mode`);
+}
+$("#btn-theme").onclick = () => {
+  const next = isDark() ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  try { localStorage.setItem("bc-theme", next); } catch { /* the choice lasts for this visit only */ }
+};
+DARK.addEventListener("change", paintTheme);
+new MutationObserver(paintTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+paintTheme();
+
+// Pages. Today, the notebook and the to-do list are the notebook's own; the rest are tools.
+// A tool page is the window the tool always drew into, shown in place of the page, not on top of it.
+const toEntry = async (id) => { await setPage("notebook"); await openExperiment(id); };
+const ctxExp = () => (BASE === "notebook" ? EXP : null);
+const TOOL_PAGES = {
+  bench: ["The bench", () => openBench()],
+  freezer: ["Freezer", () => openFreezer(PROJECT.id, ctxExp(), async () => { if (EXP && BASE === "notebook") EXP = await api(`/experiments/${EXP.id}`); })],
+  lab: ["Lab", (o) => openLab(PROJECT.id, ctxExp(), o.tab)],
+  claims: ["Claims", (o) => openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, tab: o.tab })],
+  week: ["The week", () => openWeek()],
+  graph: ["Decision graph", () => openGraph()],
+  calc: ["Calculator", () => openCalc()],
+  brief: ["Supervisor brief", () => openBrief()],
+  slides: ["Slides", () => openSlides(PROJECT, ctxExp(), FOLDERS, AI)],
+};
+const PAGE_ORDER = [...document.querySelectorAll("#pages [data-page]")].map((b) => b.dataset.page);
+let TODO_ON = false, PAGE = "notebook", BASE = "notebook", SKIP_CLOSE = 0, NAV = 0;
+
+// While a tool is a page, the tool's own request for a window shows it in place.
+const showWindow = modal.showModal.bind(modal);
+modal.showModal = () => {
+  if (!modal.classList.contains("page")) return showWindow();
+  if (!modal.open) modal.show();
+};
+
+// A page comes in from the side it sits on in the bar.
+function slideIn(el, dir) {
+  el.classList.remove("in-r", "in-l");
+  void el.offsetWidth;
+  el.classList.add(`in-${dir}`);
+}
+document.addEventListener("animationend", (e) => {
+  if (e.animationName.startsWith("bc-in-")) e.target.classList.remove("in-r", "in-l");
+});
+
+async function setPage(page, opts = {}) {
+  const from = PAGE, tool = TOOL_PAGES[page], nav = ++NAV;
   PAGE = page;
+  if (!tool) BASE = page;
   TODO_ON = page !== "notebook";
-  $("#todoview").hidden = !TODO_ON;
+  // leaving a tool page, or a window that was open on top, closes it without that counting as "back"
+  if (modal.open && !(tool && modal.classList.contains("page"))) { SKIP_CLOSE++; modal.close(); }
+  modal.classList.toggle("page", !!tool);
+  $("#todoview").hidden = !!tool || !TODO_ON;
   $(".wrap").hidden = TODO_ON;
   $("#panebar").classList.toggle("off", TODO_ON);
   $("#stages").hidden = TODO_ON;
-  for (const [id, p] of [["#pg-notebook", "notebook"], ["#pg-today", "today"], ["#btn-todo", "todo"]]) {
-    $(id).classList.toggle("on", p === page);
-    $(id).toggleAttribute("aria-current", p === page);
+  for (const b of document.querySelectorAll("#pages [data-page]")) {
+    b.classList.toggle("on", b.dataset.page === page);
+    b.toggleAttribute("aria-current", b.dataset.page === page);
   }
+  placeThumb();
   $("#btn-pen").hidden = TODO_ON;
-  const toEntry = async (id) => { await setPage("notebook"); await openExperiment(id); };
+  if (tool) {
+    $("#page-title").textContent = tool[0];
+    if (page !== from) $("#modal-body").innerHTML = "";
+    if (!modal.open) modal.show();
+  }
+  if (page !== from) slideIn(tool ? modal : TODO_ON ? $("#todoview") : $(".wrap"), PAGE_ORDER.indexOf(page) > PAGE_ORDER.indexOf(from) ? "r" : "l");
+  if (tool) {
+    await tool[1](opts);
+    // a slower page that finishes after it was left must not stay on screen
+    if (nav !== NAV) {
+      if (TOOL_PAGES[PAGE]) await TOOL_PAGES[PAGE][1]({});
+      else if (modal.open) { SKIP_CLOSE++; modal.close(); }
+    }
+    return;
+  }
   if (page === "todo") await showTodos($("#todoview"), PROJECT.id, toEntry);
-  if (page === "today") await showToday($("#todoview"), PROJECT.id, toEntry, (tool) => tool.startsWith("claims")
-    ? openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, tab: tool === "claims-questions" ? "questions" : "claims" })
-    : openLab(PROJECT.id, null, tool === "lab-bookings" ? "bookings" : undefined));
+  if (page === "today") await showToday($("#todoview"), PROJECT.id, toEntry, (t) => (t.startsWith("claims")
+    ? setPage("claims", { tab: t === "claims-questions" ? "questions" : "claims" })
+    : setPage("lab", { tab: t === "lab-bookings" ? "bookings" : undefined })));
 }
 const setTodo = (on) => setPage(on ? "todo" : "notebook");
-$("#btn-todo").onclick = () => setPage("todo");
-$("#pg-notebook").onclick = () => setPage("notebook");
-$("#pg-today").onclick = () => setPage("today");
-$("#btn-lab").onclick = () => openLab(PROJECT.id, TODO_ON ? null : EXP);
-$("#btn-claims").onclick = () => openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: async (id) => { await setPage("notebook"); await openExperiment(id); } });
+$("#pages").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-page]");
+  if (b) setPage(b.dataset.page);
+});
 $("#btn-search").onclick = openSearch;
-$("#btn-week").onclick = openWeek;
 
 B.init().then(async () => {
   paintChain();
