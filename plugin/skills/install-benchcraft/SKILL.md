@@ -14,7 +14,7 @@ Clone or update `https://github.com/kppashin-code/benchcraft` into `~/benchcraft
 ## 2. Publish the artifact
 
 Publish `artifact/index.html` with the Artifact tool, with `root` set to the `artifact/` folder and these files:
-`ui.js`, `todo.js`, `today.js`, `lab.js`, `freezer.js`, `slides.js`, `logo-mark.png`, and every file in `lib/` (including `lib/example.json`).
+`ui.js`, `todo.js`, `today.js`, `lab.js`, `freezer.js`, `slides.js`, `claims.js`, `protocols.js`, `week.js`, `runsheet.js`, `diagnose.js`, `record.js`, `recorder.js`, `logo-mark.png`, and every file in `lib/` (including `lib/example.json`).
 
 Use `icon: "notebook"` and these capabilities:
 

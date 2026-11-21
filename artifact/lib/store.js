@@ -9,6 +9,7 @@ export const KINDS = [
   "storage", "box", "vial", "cell_line", "line_event", "figure",
   "training", "booking", "rota", "checklist", "check_log", "approval", "contact", "user_template", "weigh", "deck", "plan", "advice", "purpose", "event",
   "claim", "claim_event", "question",
+  "protocol", "protocol_note", "suspect", "cause", "suggestion", "week_note",
 ];
 
 const docId = (rec) => String(rec.id);

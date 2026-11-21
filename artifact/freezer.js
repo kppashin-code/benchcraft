@@ -7,16 +7,14 @@ const pos = (r, c) => `${String.fromCharCode(65 + r)}${c + 1}`;
 const TYPES = ["-80", "-20", "LN2", "4 °C", "room temp"];
 const EVENTS = ["passaged", "thawed", "frozen", "split", "tested", "discarded", "note"];
 
-let PID = null, EXP = null, ON_CHANGE = null, TAB = "freezer";
+let PID = null, EXP = null, ON_CHANGE = null, TAB = "freezer", ROOT = null;
 let STORE = [], LINES = [], REAGENTS = [], PICK = null, FIND = "", OPEN_LINE = null;
 
-export async function openFreezer(projectId, exp, onChange) {
-  PID = projectId; EXP = exp; ON_CHANGE = onChange;
+// A page of its own, not a pop-out: the freezer is somewhere you go, not something that floats.
+export async function showFreezer(root, projectId, exp, onChange, tab) {
+  ROOT = root; PID = projectId; EXP = exp; ON_CHANGE = onChange; TAB = tab || TAB;
   await load();
-  const modal = document.getElementById("modal");
-  modal.classList.add("wide");
   draw();
-  if (!modal.open) modal.showModal();
 }
 
 async function load() {
@@ -29,14 +27,15 @@ async function act(fn, errSel = "#fz-err") {
 }
 
 function draw() {
-  $("#modal-body").innerHTML = `
-    <h2>${TAB === "freezer" ? "Freezer" : "Cell lines"}</h2>
+  ROOT.innerHTML = `<div class="td-wrap">
+    <h1 class="td-h">${TAB === "freezer" ? "Freezer" : "Cell lines"}</h1>
+    ${EXP ? `<p class="tiny muted" style="margin-top:-8px">Thaws and line events are logged against <strong>${esc(EXP.title)}</strong>.</p>` : ""}
     <div class="chips" style="margin:6px 0 14px">
       <span class="chip fz-tab ${TAB === "freezer" ? "on" : ""}" data-ftab="freezer">Freezer</span>
       <span class="chip fz-tab ${TAB === "lines" ? "on" : ""}" data-ftab="lines">Cell lines</span>
     </div>
     ${TAB === "freezer" ? freezerView() : linesView()}
-    <div class="err" id="fz-err"></div>`;
+    <div class="err" id="fz-err"></div></div>`;
   wire();
 }
 
@@ -203,7 +202,7 @@ function lineDetail(l) {
 // ---------- wiring ----------
 
 function wire() {
-  const body = $("#modal-body");
+  const body = ROOT;
   body.querySelectorAll("[data-ftab]").forEach((c) => c.onclick = () => { TAB = c.dataset.ftab; PICK = null; draw(); });
   if (TAB === "lines") {
     body.querySelectorAll("[data-line]").forEach((b) => b.onclick = () => { OPEN_LINE = OPEN_LINE === +b.dataset.line ? null : +b.dataset.line; draw(); });

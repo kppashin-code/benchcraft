@@ -44,6 +44,9 @@ export function bundle(recs, expId) {
       ...strip(ev), line_name: (recs.find((r) => r._t === "cell_line" && r.id === ev.cell_line_id) || {}).name || "",
     })),
     claims: claimsOf(recs, (c) => c.experiment_id === expId),
+    // Suspects and the cause are sealed records: what you suspected, and when, cannot be rewritten after the fact.
+    suspects: of("suspect", "experiment_id", expId).sort((a, b) => a.seq - b.seq).map(strip),
+    cause: (() => { const cs = of("cause", "experiment_id", expId).sort((a, b) => a.seq - b.seq); return cs.length ? strip(cs[cs.length - 1]) : null; })(),
     early_challenges: of("challenge", "experiment_id", expId).filter((ch) => !ch.commitment_id).sort(byTime("created_at"))
       .map((ch) => ({ ...strip(ch), weighs: of("weigh", "challenge_id", ch.id).sort(byTime("created_at")).map(strip) })),
   };

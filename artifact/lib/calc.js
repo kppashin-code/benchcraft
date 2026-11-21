@@ -78,13 +78,44 @@ function serial({ start, unit, fold, steps }) {
   return { formula: `1 in ${fold} each step`, answer: out[out.length - 1].split(": ")[1] + " at the last step", steps: out };
 }
 
-function seeding({ density, area_or_volume, unit }) {
-  const total = density * area_or_volume;
-  return {
-    formula: "cells = density x amount",
-    answer: `${comma0(total)} cells`,
-    steps: [`${comma0(density)} per ${unit} x ${g(area_or_volume)} ${unit}`, `= ${comma0(total)} cells`],
-  };
+// From a count to a pipette: how much suspension goes in each well, and how to make it up as one mix.
+function seeding({ count, want, wells = 1, well_ul, extra = 10 }) {
+  if (!(count > 0)) throw new CalcError("Enter the cell concentration you counted, in cells per mL.");
+  if (!(want > 0)) throw new CalcError("Enter how many cells you want in each well.");
+  if (!(wells >= 1)) throw new CalcError("Seed at least one well.");
+  const perWell = (want / count) * 1000; // uL of suspension per well
+  const lines = [
+    `uL of suspension per well = cells wanted / cells per mL x 1000`,
+    `= ${comma0(want)} / ${comma0(count)} x 1000 = ${g(r4(perWell))} uL`,
+  ];
+  if (well_ul > 0 && perWell > well_ul) {
+    throw new CalcError(`Each well would need ${g(r4(perWell))} uL of suspension but holds ${g(well_ul)} uL. The cells are too dilute: spin down and resuspend in less medium, then count again.`);
+  }
+  const n = wells * (1 + Math.max(0, extra) / 100);
+  const susp = perWell * n;
+  const out = { formula: "uL per well = cells wanted / (cells per mL) x 1000", steps: lines };
+  if (well_ul > 0) {
+    const medium = (well_ul - perWell) * n;
+    lines.push(`top up each well with ${g(r4(well_ul - perWell))} uL of medium to reach ${g(well_ul)} uL`);
+    lines.push(`for ${wells} well${wells === 1 ? "" : "s"} plus ${extra}% spare (${g(r4(n))} wells' worth), mix ${g(r4(susp))} uL of suspension with ${g(r4(medium))} uL of medium`);
+    lines.push(`then put ${g(well_ul)} uL of the mix in each well; the mix holds ${comma0(want / well_ul * 1000)} cells per mL`);
+    out.answer = `${g(r4(perWell))} uL of suspension per well, or ${g(r4(susp))} uL suspension + ${g(r4(medium))} uL medium as one mix`;
+  } else {
+    lines.push(`for ${wells} well${wells === 1 ? "" : "s"} plus ${extra}% spare: ${g(r4(susp))} uL of suspension`);
+    out.answer = `${g(r4(perWell))} uL of suspension per well`;
+  }
+  lines.push(`cells needed in all: ${comma0(want * n)}`);
+  return out;
+}
+
+// A haemocytometer count to cells per mL, ready for the seeding calculation.
+function count({ cells, squares = 4, dilution = 1, viability_dead = 0 }) {
+  if (!(cells > 0) || !(squares > 0)) throw new CalcError("Enter the cells you counted and how many large squares.");
+  const per = cells / squares;
+  const conc = per * dilution * 1e4;
+  const steps = [`${g(cells)} cells / ${g(squares)} squares = ${g(r4(per))} per square`, `x ${g(dilution)} dilution x 10,000 = ${comma0(conc)} cells per mL`];
+  if (viability_dead > 0) steps.push(`viability: ${g(cells)} live of ${g(cells + viability_dead)} = ${Math.round((100 * cells) / (cells + viability_dead))}%`);
+  return { formula: "cells per mL = mean per large square x dilution x 10,000", answer: `${comma0(conc)} cells per mL`, steps, value: conc };
 }
 
 function rcf({ rpm, radius_mm }) {
@@ -106,7 +137,7 @@ function rpm({ rcf: force, radius_mm }) {
   };
 }
 
-const KINDS = { dilution, molarity, percent, serial, seeding, rcf, rpm };
+const KINDS = { dilution, molarity, percent, serial, seeding, count, rcf, rpm };
 
 export function run(kind, args) {
   const fn = KINDS[kind];
