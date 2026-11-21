@@ -147,7 +147,7 @@ function purposeBox() {
 }
 
 // The things you said you wanted to get better at, each with one honest number from the record.
-const GOAL_LABEL = { confounders: "Spotting confounders", calibration: "Knowing how sure to be", record: "A record someone could follow", weighing: "Weighing advice on its reasons", writing: "Turning work into writing", standing: "Answering for my claims" };
+const GOAL_LABEL = { confounders: "Spotting confounders", calibration: "Working out what went wrong", record: "A record someone could follow", weighing: "Weighing advice on its reasons", writing: "Turning work into writing", standing: "Answering for my claims" };
 function goalsBox() {
   const goals = (T.profile && T.profile.goals) || [];
   if (!goals.length) return "";
@@ -155,7 +155,7 @@ function goalsBox() {
   const reasonedPct = j.weighed ? Math.round(100 * (j.moved_reasoned + j.not_reasoned + j.unsure) / j.weighed) : null;
   const line = {
     confounders: `${r.missing_controls_flagged} missing control${r.missing_controls_flagged === 1 ? "" : "s"} raised across your second opinions`,
-    calibration: c.brier_score != null ? `Brier ${c.brier_score} over ${c.resolved_n} outcome${c.resolved_n === 1 ? "" : "s"}; ${c.tracked_confidence_n} readings with a stated confidence` : `${c.tracked_confidence_n} readings with a stated confidence, none resolved yet`,
+    calibration: T.track && T.track.total ? `you named the cause in ${T.track.you} of ${T.track.total} runs${T.track.asked ? `, the agent in ${T.track.agent} of ${T.track.asked}` : ""}; ${T.track.nobody} nobody suspected` : "no causes recorded yet; mark a run that did not work and name your suspects",
     record: `${r.with_reading} of ${r.entries} entries have a reading, ${r.resolved} an outcome, ${r.with_data} data or figures`,
     weighing: reasonedPct != null ? `${reasonedPct}% of what you weighed came with a reason` : "nothing weighed yet",
     writing: "briefs and slides come from the record above, so a fuller record makes them better",
@@ -194,7 +194,7 @@ function draw() {
         : `<p class="small muted">Nothing marked in progress on the to-do list.</p>`)}
       ${card("Waiting on how it turned out", t.waiting.length ? t.waiting.map((w) => `<div class="tl">
         <button class="link tl-t" data-exp="${w.experiment_id}">${esc(w.title)}</button>
-        <div class="tiny muted">reading from ${esc(w.since)}${w.confidence != null ? `, you said ${w.confidence}/100` : ""}</div></div>`).join("")
+        <div class="tiny muted">reading from ${esc(w.since)}</div></div>`).join("")
         : `<p class="small muted">No open readings older than three days.</p>`)}
       ${card("Running low", t.low_reagents.length || t.short_lines.length ? `${t.low_reagents.map((r) => `<div class="tl small"><strong>${esc(r.name)}</strong> ${r.status === "out" ? "is out" : `${r.amount_left}${esc(r.unit || "")} left`}</div>`).join("")}
         ${t.short_lines.map((l) => `<div class="tl small"><strong>${esc(l.name)}</strong> ${l.vials_left} vial${l.vials_left === 1 ? "" : "s"}, below ${l.min_vials}
@@ -215,7 +215,10 @@ function draw() {
         <div class="small">${esc(o.text.split("\n")[0])}</div><div class="tiny muted">challenged by ${esc(o.by)}, ${esc(o.date)}</div></div>`).join("")
         : t.standing.claims ? `<p class="small muted">Every challenge to your claims has an answer. ${t.standing.answerable} of ${t.standing.claims} you can answer for: linked to what they rest on and in your own words.</p>`
         : `<p class="small muted">Add the claims you would stand behind on any entry. Challenges to them, from you, colleagues or the agent, wait here until you answer.</p>`,
-        `<button class="ghost sm" data-tool="claims" style="margin-top:10px">Open Claims</button>`)}
+        `<button class="ghost sm" data-tool="claims" style="margin-top:10px">Where I stand</button>`)}
+      ${t.track && (t.track.open.length || t.track.total) ? card("Runs still being worked out", (t.track.open.length ? t.track.open.map((x) => `<div class="tl"><button class="link tl-t" data-exp="${x.experiment_id}">${esc(x.title)}</button><div class="tiny muted">did not work, ${esc(x.since)}; cause not found yet</div></div>`).join("") : `<p class="small muted">Every run that did not work has its cause recorded.</p>`)
+        + (t.track.flags ? `<div class="tiny" style="color:var(--amber);margin-top:6px">The track record has ${t.track.flags} thing${t.track.flags === 1 ? "" : "s"} to show you about how you are using the agent.</div>` : ""),
+        `<button class="ghost sm" data-tool="record" style="margin-top:10px">Track record</button>`) : ""}
       ${(t.questions || []).length ? card("Questions you are following", t.questions.map((q) => `<div class="tl small"><strong>${esc(q.text)}</strong>${q.why ? `<div class="tiny muted">${esc(q.why)}</div>` : ""}</div>`).join(""), `<button class="ghost sm" data-tool="claims-questions" style="margin-top:10px">Questions</button>`) : ""}
       ${card("Surprises", j.surprises.length ? j.surprises.map((x) => `<div class="tl"><button class="link tl-t" data-exp="${x.experiment_id}">${esc(x.title)}</button>
         <div class="small">${esc(x.text)}</div><div class="tiny muted">${esc(x.date)}</div></div>`).join("")
@@ -224,7 +227,6 @@ function draw() {
       ${card("How you weigh advice", j.weighed || Object.keys(j.sources || {}).length ? `${sourcesTable(j.sources)}`
         + (j.weighed ? `<div class="jbar" style="margin-top:10px">${[["moved_reasoned", "moved, with a reason"], ["not_reasoned", "not moved, with a reason"], ["moved_unreasoned", "moved, no reason"], ["not_unreasoned", "not moved, no reason"], ["unsure", "unsure"]].map(([k, l]) => j[k] ? `<span class="jseg ${k}" style="flex:${j[k]}" title="${l}: ${j[k]}"></span>` : "").join("")}</div>` : "")
         + `<div class="tiny muted" style="margin-top:6px">Neither taking advice nor refusing it shows judgment by itself. The reasons do, whoever the advice came from.</div>`
-        + (c.brier_score != null ? `<div class="tiny muted" style="margin-top:6px">Calibration: Brier ${c.brier_score} over ${c.resolved_n} outcome${c.resolved_n === 1 ? "" : "s"}.</div>` : "")
         : `<p class="small muted">Log advice on an entry, from anyone, and weigh it. This shows whether your reasons hold up evenly across sources.</p>`)}
     </div>
   </div>`;

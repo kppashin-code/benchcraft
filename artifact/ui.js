@@ -1,10 +1,18 @@
 import * as B from "./lib/backend.js";
+import * as Dfiles from "./lib/datafiles.js";
 import { showTodos } from "./todo.js";
-import { openFreezer } from "./freezer.js";
+import { showFreezer } from "./freezer.js";
 import { openSlides } from "./slides.js";
 import { showToday } from "./today.js";
-import { openLab } from "./lab.js";
-import { renderClaimsCard, wireClaims, evidenceOf, openClaims } from "./claims.js";
+import { showLab } from "./lab.js";
+import * as Claims from "./claims.js";
+import { showProtocols } from "./protocols.js";
+import { showWeek } from "./week.js";
+import { renderRunSheet, wireRunSheet } from "./runsheet.js";
+import { renderDiagnosis, wireDiagnosis, echoOf, ECHO_FLAG } from "./diagnose.js";
+import { showRecord } from "./record.js";
+import { startMemo, recording } from "./recorder.js";
+const { renderClaimsCard, wireClaims, evidenceOf } = Claims;
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c =>
@@ -24,6 +32,46 @@ const LOCK_SHUT = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" st
 const TRASH = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
   stroke-linecap="round"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.6 9.5h6.8L12 4"/></svg>`;
 const rx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// The outcome of a run as a mark: worked, partly, did not work, or not marked yet. Shape as well as colour.
+const STATUS_LABEL = { worked: "Worked", partly: "Partly worked", failed: "Did not work", "": "Not marked yet" };
+function statusIcon(st, cause) {
+  const box = (inner) => `<svg class="st" viewBox="0 0 14 14" aria-hidden="true">${inner}</svg>`;
+  if (st === "worked") return box(`<circle cx="7" cy="7" r="6" fill="var(--eucalyptus)"/><path d="M4.3 7.2l1.8 1.8 3.6-3.8" fill="none" stroke="var(--canvas)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`);
+  if (st === "partly") return box(`<circle cx="7" cy="7" r="5.3" fill="none" stroke="var(--amber)" stroke-width="1.5"/><path d="M7 1.7a5.3 5.3 0 0 1 0 10.6z" fill="var(--amber)"/>`);
+  if (st === "failed") return box(cause
+    ? `<circle cx="7" cy="7" r="6" fill="var(--rust)"/><circle cx="7" cy="7" r="2.2" fill="var(--canvas)"/>`
+    : `<circle cx="7" cy="7" r="6" fill="var(--rust)"/><path d="M4.9 4.9l4.2 4.2M9.1 4.9l-4.2 4.2" stroke="var(--canvas)" stroke-width="1.6" stroke-linecap="round"/>`);
+  return box(`<circle cx="7" cy="7" r="5.3" fill="none" stroke="var(--rule-strong)" stroke-width="1.4" stroke-dasharray="2.2 2"/>`);
+}
+const PI = (d) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const PICON = {
+  outcome: PI(`<circle cx="8" cy="8" r="5.6"/><path d="M8 2.4v11.2"/>`),
+  started: PI(`<rect x="2" y="3" width="12" height="11" rx="1.6"/><path d="M2 6.5h12M5.5 1.8v2.4M10.5 1.8v2.4"/>`),
+  protocol: PI(`<path d="M4 2.2h8v11.6H4z"/><path d="M6 5h4M6 7.5h4M6 10h2.4"/>`),
+  motivation: PI(`<circle cx="8" cy="8" r="5.6"/><path d="M6.4 6.3a1.7 1.7 0 1 1 2.3 1.6c-.5.2-.7.6-.7 1.1v.4M8 11.2h.01"/>`),
+  folder: PI(`<path d="M2 4.2a1 1 0 0 1 1-1h3l1.4 1.6H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>`),
+};
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const shortDate = (iso) => { const d = String(iso || "").slice(0, 10).split("-"); return d.length === 3 ? `${+d[2]} ${MONTHS[+d[1] - 1]}` : ""; };
+const longDate = (iso) => { const d = String(iso || "").slice(0, 10).split("-"); return d.length === 3 ? `${+d[2]} ${MONTHS[+d[1] - 1]} ${d[0]}` : ""; };
+
+const MIC = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="5.6" y="1.8" width="4.8" height="8" rx="2.4"/><path d="M3.4 7.6a4.6 4.6 0 0 0 9.2 0M8 12.2v2"/></svg>`;
+
+// Starts a memo filed against the entry open now, even if you move on while it records.
+function recordMemo() {
+  if (!EXP || recording()) return;
+  const into = { id: EXP.id, title: EXP.title };
+  document.querySelectorAll("[data-rec]").forEach(b => { b.disabled = true; });
+  startMemo({
+    where: into.title,
+    save: async (file, seconds) => {
+      const out = await B.uploadRecording(into.id, file, { duration_s: seconds });
+      if (EXP && EXP.id === into.id) { EXP = out.experiment; if (PAGE === "notebook") render(); if (TAB === "voice") renderRail(); }
+      reloadLog();
+    },
+    onEnd: () => document.querySelectorAll("[data-rec]").forEach(b => { b.disabled = false; }),
+  }).finally(() => { if (!recording()) document.querySelectorAll("[data-rec]").forEach(b => { b.disabled = false; }); });
+}
 
 function withHighlights(text) {
   const hs = ((EXP && EXP.highlights) || []).map(h => h.body)
@@ -46,7 +94,7 @@ let LIT = { query: "", results: [], used: "", dropped: [], preprints: false, rev
 let SUGG = { context_keys: [], context_values: {}, terms: [] };
 let POLL = null;
 const readPref = (k) => { try { return localStorage.getItem("bc." + k) === "1"; } catch { return false; } };
-let PREFS = { guided: readPref("guided"), confidence: readPref("confidence") };
+let PREFS = { guided: readPref("guided") };
 function setPref(k, v) { PREFS[k] = v; try { localStorage.setItem("bc." + k, v ? "1" : "0"); } catch { /* storage blocked */ } }
 let PEN = { open: false, colour: "#021C45", size: 2.2, erase: false, strokes: [] };
 const INK_COLOURS = ["#021C45", "#1a56b8", "#a23b2c", "#24664f"];
@@ -140,19 +188,15 @@ async function refreshList(selectId) {
 }
 
 function renderLog() {
+  if (PROJECT) $("#proj-name").textContent = PROJECT.name;
   const groups = new Map([[null, []]]);
   FOLDERS.forEach(f => groups.set(f.id, []));
   LOG.forEach(e => groups.get(groups.has(e.folder_id) ? e.folder_id : null).push(e));
 
   const item = (e) => {
-    return `<div class="log-item ${EXP && e.id === EXP.id ? "on" : ""}"
-      draggable="true" data-id="${e.id}">
-      <div class="t">${esc(e.title)}</div>
-      <div class="log-meta">
-        <span class="date">${e.created_at.slice(0, 10)}</span>
-        ${e.commitment_count ? `<span class="date">reading</span>` : ""}
-        ${e.recording_count ? `<span class="date">${e.recording_count} voice</span>` : ""}
-      </div>
+    const st = (e.outcome || {}).status || "";
+    return `<div class="log-item ${EXP && e.id === EXP.id ? "on" : ""}" draggable="true" data-id="${e.id}" title="${esc(STATUS_LABEL[st])}">
+      ${statusIcon(st, !!e.cause)}<span class="t">${esc(e.title)}</span><span class="d">${shortDate(e.created_at)}</span>
       <button class="trash" data-delexp="${e.id}" title="Delete this entry">${TRASH}</button>
     </div>`;
   };
@@ -161,21 +205,19 @@ function renderLog() {
   for (const f of FOLDERS) {
     const items = groups.get(f.id) || [];
     html += `<div class="drop-zone" data-folder="${f.id}">
-      <div class="folder-head"><span>${esc(f.name)}</span>
+      <div class="folder-head">${PICON.folder}<span>${esc(f.name)}</span><span class="fh-n">${items.length}</span>
         <button class="link" data-delf="${f.id}">remove</button></div>
-      ${items.length ? items.map(item).join("")
-        : `<div style="padding:10px 16px" class="tiny muted">Drag an entry here.</div>`}
+      ${items.length ? items.map(item).join("") : `<div class="empty-runs">Drag a run here.</div>`}
     </div>`;
   }
   const loose = groups.get(null) || [];
   if (FOLDERS.length || loose.length) {
     html += `<div class="drop-zone" data-folder="">
-      ${FOLDERS.length ? `<div class="folder-head"><span>Unfiled</span></div>` : ""}
-      ${loose.length ? loose.map(item).join("")
-        : `<div style="padding:10px 16px" class="tiny muted">Nothing unfiled.</div>`}
+      ${FOLDERS.length ? `<div class="folder-head">${PICON.folder}<span>Not in a series</span><span class="fh-n">${loose.length}</span></div>` : ""}
+      ${loose.length ? loose.map(item).join("") : `<div class="empty-runs">Nothing loose.</div>`}
     </div>`;
   }
-  $("#log").innerHTML = html || `<div style="padding:16px" class="small muted">Nothing yet.
+  $("#log").innerHTML = html || `<div class="empty-runs">No runs yet. Start one with New entry.
     <div class="drop" id="import-drop" style="margin-top:12px">Bring in my old notebook<br>
       <span class="tiny">drop benchcraft-export.json here, or click to choose</span></div>
     <input type="file" id="import-file" accept="application/json,.json" style="display:none">
@@ -211,9 +253,12 @@ function renderLog() {
   }
 
   $("#log").querySelectorAll(".log-item[data-id]").forEach(el =>
-    el.onclick = (ev) => {
+    el.onclick = async (ev) => {
       if (ev.target.closest(".trash")) return;
-      openExperiment(+el.dataset.id);
+      closeSide();
+      if (PAGE !== "notebook") await setPage("notebook");
+      await openExperiment(+el.dataset.id);
+      if (NARROW.matches) showPane("center");
     });
   $("#log").querySelectorAll("[data-delexp]").forEach(el => el.onclick = async (ev) => {
     ev.stopPropagation();
@@ -256,14 +301,34 @@ function renderLog() {
   });
 }
 
+// The top bar says where you are: the series and the run, with its outcome mark.
 function renderStages() {
-  $("#now-title").textContent = EXP ? EXP.title : "";
   $("#stages").innerHTML = "";
+  if (PAGE !== "notebook") return;
+  if (!EXP) { $("#now-title").innerHTML = `<b>Notebook</b>`; return; }
+  const f = FOLDERS.find(x => x.id === EXP.folder_id);
+  $("#now-title").innerHTML = `${f ? `<span>${esc(f.name)}</span><span class="sep">/</span>` : ""}<span class="cst">${statusIcon((EXP.outcome || {}).status || "", !!EXP.cause)}</span><b>${esc(EXP.title)}</b>`;
+}
+const PAGE_NAME = { today: "Today", protocols: "Protocols", todo: "To-do", week: "The week", claims: "Where I stand", record: "Track record", bench: "Bench", freezer: "Freezer and cell lines", lab: "Training, bookings and rota" };
+
+// The sidebar is a drawer on narrow screens.
+function closeSide() { $("#app").classList.remove("side-open"); $("#scrim").hidden = true; }
+$("#btn-side").onclick = () => { $("#app").classList.add("side-open"); $("#scrim").hidden = false; };
+$("#scrim").onclick = closeSide;
+
+// The side panel can be put away, to write across the full width.
+{
+  let off = false;
+  try { off = localStorage.getItem("bc.rail") === "off"; } catch { /* storage blocked */ }
+  const paint = () => { $(".wrap").classList.toggle("no-rail", off); $("#btn-inspector").setAttribute("aria-pressed", String(!off)); };
+  $("#btn-inspector").onclick = () => { off = !off; try { localStorage.setItem("bc.rail", off ? "off" : "on"); } catch { /* storage blocked */ } paint(); };
+  paint();
 }
 
 async function openExperiment(id) {
   if (POLL) { clearInterval(POLL); POLL = null; }
   [EXP, CONTACTS, QUESTIONS] = await Promise.all([api(`/experiments/${id}`), api(`/projects/${PROJECT.id}/contacts`), api(`/projects/${PROJECT.id}/questions`)]);
+  PROTO = EXP.protocol_id ? await api(`/protocols/${EXP.protocol_id}`).catch(() => null) : null;
   if ((EXP.recordings || []).some(r => r.transcript_state === "running")) pollTranscripts();
   document.querySelectorAll(".log-item[data-id]").forEach(el =>
     el.classList.toggle("on", +el.dataset.id === id));
@@ -278,6 +343,7 @@ async function loadReagents() {
   const low = REAGENTS.filter(r => r.status !== "ok").length;
   const b = $("#btn-bench");
   let badge = b.querySelector(".lowbadge");
+  $("#btn-more").classList.toggle("dot", !!low);
   if (!low) { if (badge) badge.remove(); return; }
   if (!badge) { badge = document.createElement("span"); badge.className = "lowbadge"; b.appendChild(badge); }
   badge.textContent = `${low} low`;
@@ -297,25 +363,45 @@ async function reloadLog() {
   renderLog();
 }
 
+// The open entry's actions live in the top bar, like any document's.
+const TI = (d) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+function paintTopActs() {
+  const folder = EXP && FOLDERS.find(f => f.id === EXP.folder_id);
+  $("#top-acts").innerHTML = PAGE === "notebook" && EXP ? `
+    <button class="tb" id="btn-history" title="Everything that happened to this entry">${TI(`<circle cx="8" cy="8" r="5.6"/><path d="M8 4.8V8l2 1.3"/>`)}<span>History</span></button>
+    <button class="tb" id="btn-share" title="Save this entry to Google Drive as a document to share">${TI(`<path d="M8 10V2.5M5 5.2L8 2.3l3 2.9"/><path d="M3 9v3.6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9"/>`)}<span>Share</span></button>
+    <button class="tb" id="btn-astra" title="Export ${folder ? "this series" : "the project"} as an ASTRA analysis file">${TI(`<path d="M4 2h5.2L12.5 5.3V14H4z"/><path d="M9 2v3.4h3.5M6 9h4M6 11.4h2.6"/>`)}<span>astra.yaml</span></button>` : "";
+}
+
 function render() {
+  paintTopActs();
   const c = EXP.commitments[EXP.commitments.length - 1] || null;
   const ch = c && c.challenges[c.challenges.length - 1] || null;
   const resp = ch && ch.responses[ch.responses.length - 1] || null;
-  const ctx = Object.entries(EXP.context || {});
 
+  const folder = FOLDERS.find(f => f.id === EXP.folder_id);
   $("#main").innerHTML = `
+    <div class="card entry-head">
+      ${folder ? `<div class="eh-series">${esc(folder.name)}</div>` : ""}
+      <h2>${esc(EXP.title)}</h2>
+      <dl class="props">
+        <dt>${PICON.outcome}Outcome</dt>
+        <dd><button class="spill" id="go-outcome">${statusIcon((EXP.outcome || {}).status || "", !!EXP.cause)}${esc(STATUS_LABEL[(EXP.outcome || {}).status || ""])}${EXP.cause ? `, cause found` : ""}</button></dd>
+        <dt>${PICON.started}Started</dt><dd class="pchip">${longDate(EXP.created_at)}</dd>
+        ${PROTO ? `<dt>${PICON.protocol}Protocol</dt><dd class="pchip"><button class="link" data-goproto>${esc(PROTO.name)}</button>${EXP.protocol_version ? `<span class="muted">version ${esc(EXP.protocol_version)}</span>` : ""}</dd>` : ""}
+        <dt>${PICON.motivation}Motivation</dt>
+        <dd class="mv"><textarea id="mv-text" rows="1" placeholder="Why run this, and what question it answers">${esc(EXP.question || "")}</textarea></dd>
+      </dl>
+      <div class="tiny muted" id="share-msg">${EXP.shared_doc ? `<a href="${esc(EXP.shared_doc)}" target="_blank" rel="noopener">last shared ${esc((EXP.shared_at || "").slice(0, 10))}</a>` : ""}</div>
+    </div>
+    ${renderRunSheet(EXP, { values: SUGG.context_values || {}, runs: LOG.filter(e => e.id !== EXP.id && Object.keys(e.context || {}).length).slice(0, 30) })}
     <div class="card">
-      <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px">
-        <h2>${esc(EXP.title)}</h2>
-        <div style="text-align:right;flex:none"><button class="ghost sm" id="btn-history">History</button> <button class="ghost sm" id="btn-share">Share to Drive</button>
-          <div class="tiny muted" id="share-msg">${EXP.shared_doc ? `<a href="${esc(EXP.shared_doc)}" target="_blank" rel="noopener">last shared ${esc((EXP.shared_at || "").slice(0, 10))}</a>` : ""}</div></div>
-      </div>
-      ${EXP.question ? `<div class="qline"><b>Q:</b> ${esc(EXP.question)}</div>` : ""}
-      ${ctx.length ? `<div class="ctx">${ctx.map(([k, v]) =>
-        `<b>${esc(k)}:</b> ${esc(v)}`).join("&nbsp;&nbsp; ")}</div>` : ""}
 
       ${EXP.notes.some(n => n.source === "protocol") ? `
-        <h3 style="margin-top:20px">Protocol</h3>
+        <h3>Protocol${EXP.protocol_version ? ` <span class="pill">v${esc(EXP.protocol_version)}</span>` : ""}</h3>
+        ${PROTO ? `<div class="tiny muted" style="margin-top:-6px">${esc(PROTO.name)}, from the library${PROTO.version > (EXP.protocol_version || PROTO.version) ? `, which is now at v${PROTO.version}` : ""}.
+          <button class="link" data-goproto>open it</button></div>
+          ${PROTO.safety ? `<div class="proto-safety"><span class="mv-l">Hazards and PPE</span> ${esc(PROTO.safety)}</div>` : ""}` : ""}
         <p class="tiny muted" style="margin-top:-6px">Annotate any line with what you actually
         did. Do not do 10 min, do 5.</p>
         <div style="margin-top:8px">
@@ -327,7 +413,7 @@ function render() {
                 <button class="link" data-delannot="${a.id}">remove</button></div>`).join("")}
             </div>`).join("")}
         </div>` : ""}
-      <h3 style="margin-top:20px">Bench notes</h3>
+      <h3 style="${EXP.notes.some(n => n.source === "protocol") ? "margin-top:20px" : ""}">Bench notes</h3>
       ${EXP.notes.filter(n => n.source !== "protocol").length
         ? EXP.notes.filter(n => n.source !== "protocol").map(n => `
             <div class="notes-row small">
@@ -349,8 +435,10 @@ function render() {
           ${SUGG.terms.map(t => `<option value="${esc(t)}"></option>`).join("")}
         </datalist>
         <button class="ghost sm" id="btn-note">Add</button>
+        <button class="ghost sm rec-btn" data-rec ${recording() ? "disabled" : ""} title="Record a voice memo into this entry">${MIC}${recording() ? "Recording" : "Record"}</button>
       </div>
     </div>
+    ${renderDiagnosis(EXP, { ai: AI })}
     ${renderDatasets()}
     ${renderReagentsUsed()}
     ${(EXP.cell_events || []).length ? `<div class="card"><h3>Cell lines</h3>
@@ -376,20 +464,17 @@ function renderCommitment(c) {
       <span class="l">My reading</span>
       <span class="p">${c.locked_at.slice(0, 10)}</span>
     </div>
-    <div style="font-size:15.5px;line-height:1.6">${withHighlights(c.interpretation)}</div>
-    ${c.confidence != null ? `<div class="meter">
-      <div class="bar"><div class="fill" style="width:${c.confidence}%"></div></div>
-      <div class="v">${c.confidence}% confidence</div>
-    </div>` : ""}
     <dl style="margin:0">
       ${c.aim ? `<dt>Aim</dt><dd>${esc(c.aim)}</dd>` : ""}
       ${c.expected ? `<dt>Expected</dt><dd>${esc(c.expected)}</dd>` : ""}
-      <dt>Observed</dt><dd>${withHighlights(c.observed)}</dd>
+      <dt>Results</dt><dd>${withHighlights(c.observed)}</dd>
+      <dt>Conclusion</dt><dd style="font-size:15.5px">${withHighlights(c.interpretation)}</dd>
       ${c.disconfirming ? `<dt>Would change your mind</dt><dd>${esc(c.disconfirming)}</dd>` : ""}
       ${c.surprise ? `<dt>What surprised me</dt><dd>${esc(c.surprise)}</dd>` : ""}
       ${c.particular ? `<dt>Particular to this run</dt><dd>${esc(c.particular)}</dd>` : ""}
-      ${c.proposed_next ? `<dt>Next experiment you proposed</dt><dd>${esc(c.proposed_next)}</dd>` : ""}
+      ${c.proposed_next ? `<dt>Next steps</dt><dd>${esc(c.proposed_next)}</dd>` : ""}
     </dl>
+    ${(c.echo || 0) >= ECHO_FLAG ? `<div class="tiny echo-note">Saved knowing about ${Math.round(c.echo * 100)}% of its wording matched the agent's.</div>` : ""}
     <div class="tiny muted" style="margin-top:16px">
       Saved ${c.locked_at.replace("T", " ").slice(0, 16)}, kept as written.
       <button class="link" data-claimfrom="reading" data-cid="${c.id}">stand behind this as a claim</button>
@@ -668,9 +753,6 @@ function renderCommitForm() {
         <label class="tiny" style="margin:0;font-weight:400;white-space:nowrap">
           <input type="checkbox" id="opt-guided" ${PREFS.guided ? "checked" : ""}
             style="width:auto"> prompts</label>
-        <label class="tiny" style="margin:0;font-weight:400;white-space:nowrap">
-          <input type="checkbox" id="opt-conf" ${PREFS.confidence ? "checked" : ""}
-            style="width:auto"> confidence</label>
       </div>
     </div>
     <p class="small muted" style="margin-top:6px">
@@ -691,23 +773,20 @@ function renderCommitForm() {
       <label>What should the next experiment be? <span class="hint">Optional.</span></label>
       <textarea id="f-next" rows="2"></textarea>`
     : `
-      <label>Aim</label>
-      <textarea id="f-aim" rows="2" placeholder="what this run was for"></textarea>
-      <label>What happened</label>
-      <textarea id="f-observed" rows="4" placeholder="what you saw"></textarea>
-      <label>Conclusions</label>
-      <textarea id="f-interpretation" rows="4" placeholder="what you make of it"></textarea>`}
+      <label>Results</label>
+      <textarea id="f-observed" rows="4" placeholder="what you saw, before what it means"></textarea>
+      <label>Conclusion</label>
+      <textarea id="f-interpretation" rows="3" placeholder="what you make of it"></textarea>
+      <label>Next steps <span class="hint">Optional.</span></label>
+      <textarea id="f-next" rows="2" placeholder="what you will do next, and why that"></textarea>`}
 
     <label>What surprised me <span class="hint">Optional. Where it went against what you expected.</span></label>
     <textarea id="f-surprise" rows="2"></textarea>
     <label>What is particular about this run <span class="hint">Optional. Where the protocol or the usual rule did not quite fit.</span></label>
     <textarea id="f-particular" rows="2"></textarea>
 
-    ${PREFS.confidence ? `
-      <label>How confident are you? <span id="conflabel" class="conf">60</span>/100</label>
-      <input type="range" id="f-confidence" min="0" max="100" value="60" style="padding:0">` : ""}
-
     <div style="margin-top:16px"><button id="btn-lock">Save this reading</button></div>
+    <div class="echo-warn" id="echo-warn" hidden></div>
     <div class="err" id="lock-err"></div>
   </div>`;
 }
@@ -734,7 +813,7 @@ function renderSecondOpinion() {
     ${AI ? `<div class="card"><div class="row" style="flex-wrap:wrap">
       <button class="ai" id="btn-second">Get a second opinion</button>
       <span class="tiny muted" style="flex:1;min-width:200px">Reads this entry as it stands${EXP.commitments.length ? ", then compares with your latest reading" : ""}.</span></div>
-      ${EXP.question ? "" : `<div class="tiny" style="color:var(--amber);margin-top:6px">This entry has no question yet, so an opinion on it has nothing to answer to. <button class="link" id="btn-addq">add the question</button></div>`}
+      ${EXP.question ? "" : `<div class="tiny" style="color:var(--amber);margin-top:6px">This entry has no motivation yet, so an opinion on it has nothing to answer to. <button class="link" id="btn-addq">add it</button></div>`}
       <div class="err" id="second-err"></div></div>` : ""}`;
 }
 
@@ -815,15 +894,10 @@ function renderChallenge(ch, c, resp) {
     <div class="sub" style="color:var(--navy);border-top-color:var(--rule)">Strongest alternative you left unexamined</div>
     <div class="small">${esc(d.strongest_unexamined_alternative)}</div>
     <div class="small muted" style="margin-top:4px"><em>To put it down:</em> ${esc(d.how_to_dismiss_it)}</div>
-    ${c.confidence != null && d.confidence_note ? `
-      <div class="sub" style="color:var(--navy);border-top-color:var(--rule)">On your stated confidence of ${c.confidence}</div>
-      <div class="small">${esc(d.confidence_note)}</div>` : ""}
   </div>` : ""}
 
   ${resp ? `<div class="locked">
-      <div class="stamp">You ${esc(resp.stance)} your position${
-        c.confidence != null && resp.confidence_after != null
-          ? `. Confidence ${c.confidence} to ${resp.confidence_after}` : ""}</div>
+      <div class="stamp">You ${esc(resp.stance)} your position</div>
       <div>${esc(resp.reasoning)}</div>
       ${resp.chosen_next ? `<div style="font-weight:600;font-size:12.5px;margin-top:9px">Next</div>
         <div>${esc(resp.chosen_next)}</div>` : ""}
@@ -841,9 +915,6 @@ function renderChallenge(ch, c, resp) {
       <label>Why? <span class="hint">Argue with it. If you are changing your mind, say what
         specifically moved you rather than that it sounded convincing.</span></label>
       <textarea id="r-reasoning" rows="3"></textarea>
-      ${c.confidence != null ? `
-        <label>Confidence now: <span id="r-conflabel" class="conf">${c.confidence}</span>/100</label>
-        <input type="range" id="r-confidence" min="0" max="100" value="${c.confidence}" style="padding:0">` : ""}
       <label>What are you doing next, and why that?</label>
       <textarea id="r-next" rows="2"></textarea>
       <div style="margin-top:15px"><button id="btn-respond">Record decision</button></div>
@@ -897,11 +968,9 @@ function renderResolution(c, resp) {
     const words = { held: "held up", partly: "partly held up", overturned: "was overturned" };
     return `<div class="locked">
       <div class="stamp">How it turned out</div>
-      <div>Your interpretation ${esc(words[r.verdict] || r.verdict)}.${
-        c.confidence != null ? ` You were ${c.confidence}/100 confident.` : ""}</div>
+      <div>Your interpretation ${esc(words[r.verdict] || r.verdict)}.</div>
       ${r.notes ? `<div class="small muted" style="margin-top:6px">${esc(r.notes)}</div>` : ""}
-      <div class="tiny muted" style="margin-top:8px">Recorded ${r.created_at.slice(0, 10)}.
-        This is what the calibration score is computed from.</div>
+      <div class="tiny muted" style="margin-top:8px">Recorded ${r.created_at.slice(0, 10)}.</div>
     </div>`;
   }
   const days = (Date.now() - Date.parse(c.locked_at)) / 86400000;
@@ -926,6 +995,7 @@ function renderResolution(c, resp) {
 }
 
 function renderRail() {
+  if (TAB === "calc") return drawCalc();
   if (TAB === "ref") return renderRefRail();
   if (TAB === "voice") return renderVoiceRail();
   if (TAB === "papers") return renderPapersRail();
@@ -1234,11 +1304,12 @@ function renderVoiceRail() {
     <p class="tiny muted" style="margin-top:-5px">
       Transcribed <strong>verbatim</strong> and stored as your words. Benchcraft does not
       summarise a voice note, ever. A summary of a hunch is someone else's hunch.</p>
+    ${EXP ? `<button class="rec-big" data-rec ${recording() ? "disabled" : ""}>${MIC}<span>${recording() ? "Recording…" : "Record a memo"}</span></button>` : ""}
     ${TSTATUS.ready
       ? `<div class="tiny muted">Runs locally on this Mac: ${esc(TSTATUS.engine)}. Audio never leaves the machine.</div>`
       : `<div class="tiny muted">${(TSTATUS.missing || []).map(m => esc(m)).join("<br>")}</div>`}
     <div class="drop" id="drop" style="margin-top:11px">
-      Drop an MP3 here, or click to choose<br>
+      or drop a file you recorded elsewhere<br>
       <span class="tiny">mp3 &middot; m4a &middot; wav &middot; aac &middot; ogg &middot; flac</span>
     </div>
     <input type="file" id="file" accept="audio/*,video/mp4,video/quicktime" style="display:none">
@@ -1274,6 +1345,7 @@ function renderVoiceRail() {
         : `<div class="small muted">Nothing recorded for this experiment.</div>`}
     </div></div>`;
 
+  $("#rail").querySelectorAll("[data-rec]").forEach(b => b.onclick = recordMemo);
   const drop = $("#drop"), file = $("#file");
   drop.onclick = () => file.click();
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
@@ -1697,13 +1769,31 @@ function wire(c, ch) {
 
   const og = $("#opt-guided");
   if (og) og.onchange = (e) => { setPref("guided", e.target.checked); render(); };
-  const oc = $("#opt-conf");
-  if (oc) oc.onchange = (e) => { setPref("confidence", e.target.checked); render(); };
-
-  const conf = $("#f-confidence");
-  if (conf) conf.oninput = () => $("#conflabel").textContent = conf.value;
-  const rconf = $("#r-confidence");
-  if (rconf) rconf.oninput = () => $("#r-conflabel").textContent = rconf.value;
+  wireRunSheet($("#main"), EXP, {
+    save: async (body, { rerender } = {}) => {
+      if (Object.keys(body).length) EXP = await api(`/experiments/${EXP.id}/runsheet`, "PUT", body);
+      if (rerender) render();
+    },
+    copyFrom: async (id) => {
+      const src = await api(`/experiments/${id}`);
+      const keep = Object.fromEntries(Object.entries(EXP.context || {}).filter(([, v]) => String(v).trim()));
+      EXP = await api(`/experiments/${EXP.id}/runsheet`, "PUT", { context: { ...src.context, ...keep }, ...(EXP.plate || !src.plate ? {} : { plate: src.plate }) });
+      render();
+    },
+    download: (name, text, type) => B.saveText(name, text, type),
+  });
+  wireDiagnosis($("#main"), EXP, { api, ai: AI, done: async (fresh) => { EXP = fresh; render(); reloadLog(); } });
+  const mv = $("#mv-text");
+  if (mv) {
+    const fit = () => { if (!mv.offsetParent) return; mv.style.height = "auto"; mv.style.height = mv.scrollHeight + "px"; };
+    fit(); mv.oninput = fit;
+    mv.onchange = async () => { EXP = await api(`/experiments/${EXP.id}/runsheet`, "PUT", { question: mv.value }); };
+  }
+  $("#main").querySelectorAll("[data-goproto]").forEach(gp => gp.onclick = () => { try { localStorage.setItem(`bc.protocols.open.${PROJECT.id}`, String(PROTO.id)); } catch { /* storage blocked */ } setPage("protocols"); });
+  const go = $("#go-outcome");
+  if (go) go.onclick = () => $("#diagnosis").scrollIntoView({ behavior: "smooth", block: "start" });
+  const ax = $("#btn-astra");
+  if (ax) ax.onclick = () => exportAstra(EXP.folder_id);
 
   $("#main").querySelectorAll("[data-opends]").forEach(el =>
     el.onclick = () => openDataset(+el.dataset.opends));
@@ -1736,6 +1826,7 @@ function wire(c, ch) {
     box.setSelectionRange(at, at);
   };
 
+  $("#main").querySelectorAll("[data-rec]").forEach(b => b.onclick = recordMemo);
   const note = $("#btn-note");
   if (note) note.onclick = async () => {
     const body = $("#note").value.trim();
@@ -1747,15 +1838,25 @@ function wire(c, ch) {
 
   const lock = $("#btn-lock");
   if (lock) lock.onclick = (async () => {
+    const val = (id) => { const el = $(id); return el ? el.value.trim() : ""; };
+    // The notebook notices when your own reading is mostly the agent's wording, and says so once.
+    const ec = echoOf(EXP, [val("#f-observed"), val("#f-interpretation"), val("#f-next")].join(" "));
+    if (ec >= ECHO_FLAG && !lock.dataset.sure) {
+      const w = $("#echo-warn");
+      w.hidden = false;
+      w.innerHTML = `About ${Math.round(ec * 100)}% of this reading uses the agent's wording. That is fine if you checked it yourself, but say it your way if you can: the reading is the part that has to be yours.`;
+      lock.dataset.sure = "1"; lock.textContent = "Save it as it is";
+      return;
+    }
     try {
       lock.disabled = true;
-      const val = (id) => { const el = $(id); return el ? el.value.trim() : ""; };
       const out = await api(`/experiments/${EXP.id}/commitments`, "POST", {
+        echo: ec,
         aim: val("#f-aim"),
         expected: val("#f-expected"),
         observed: val("#f-observed"),
         interpretation: val("#f-interpretation"),
-        confidence: $("#f-confidence") ? +$("#f-confidence").value : null,
+        confidence: null,
         disconfirming: val("#f-disconfirming"),
         proposed_next: val("#f-next"),
         surprise: val("#f-surprise"),
@@ -1825,19 +1926,20 @@ function wire(c, ch) {
   });
   const addq = $("#btn-addq");
   if (addq) addq.onclick = async () => {
-    const q = await askText("What question is this entry asking?");
+    const q = await askText("Why run this, and what question does it answer?");
     if (q) { EXP = await api(`/experiments/${EXP.id}/question`, "PUT", { question: q }); render(); }
   };
 
   const share = $("#btn-share");
   if (share) share.onclick = async () => {
-    share.disabled = true; share.textContent = "Sharing…";
+    const label = share.querySelector("span"), was = label.textContent;
+    share.disabled = true; label.textContent = "Sharing…";
     try {
       const out = await api(`/experiments/${EXP.id}/share`, "POST");
       $("#share-msg").innerHTML = out.url ? `<a href="${esc(out.url)}" target="_blank" rel="noopener">Open the Google Doc</a>, then share it from Drive.` : "Saved to your Drive.";
       EXP = await api(`/experiments/${EXP.id}`);
     } catch (e) { $("#share-msg").textContent = e.message; }
-    share.disabled = false; share.textContent = "Share to Drive";
+    share.disabled = false; label.textContent = was;
   };
 
   const second = $("#btn-second");
@@ -1863,7 +1965,7 @@ function wire(c, ch) {
       EXP = await api(`/challenges/${ch.id}/response`, "POST", {
         stance: $("#r-stance").value,
         reasoning: $("#r-reasoning").value.trim(),
-        confidence_after: $("#r-confidence") ? +$("#r-confidence").value : null,
+        confidence_after: null,
         chosen_next: $("#r-next").value.trim(),
       });
       render(); renderStages(); reloadLog();
@@ -1914,16 +2016,16 @@ function renderNewExperiment(parentId) {
     ${parentId ? `<div class="small muted">Linked in the decision graph as the step you chose
       after the previous one.</div>` : ""}
     <label>Title</label><input id="n-title">
-    <label>What question is this asking?
-      <span class="hint">The question, not the technique.</span></label>
+    <label>Motivation
+      <span class="hint">Why run this, and what question it answers. The question, not the technique.</span></label>
     <textarea id="n-question" rows="2"></textarea>
     ${FOLDERS.length ? `<label>Folder</label>
       <select id="n-folder"><option value="">Unfiled</option>
         ${FOLDERS.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}
       </select>` : ""}
-    <label>Experimental context
-      <span class="hint">Every variable here is one the challenge can reason about as a
-      confounder, so record the boring ones: batch, lot, passage.</span></label>
+    <label>Anything else to record now
+      <span class="hint">The run sheet on the entry covers cell line, passage, seeding, medium, lot and the plate.
+      Add anything else here: every variable is one you can compare later.</span></label>
     <datalist id="ctx-keys">
       ${SUGG.context_keys.map(k => `<option value="${esc(k)}"></option>`).join("")}
     </datalist>
@@ -2052,11 +2154,8 @@ $("#btn-graph").onclick = async () => {
   const byParent = {};
   g.nodes.forEach(n => (byParent[n.parent || 0] ||= []).push(n));
   const draw = (pid, depth) => (byParent[pid] || []).map(n => {
-    const move = n.confidence_after != null && n.confidence_after !== n.confidence
-      ? ` <span class="chip mini">${n.confidence} to ${n.confidence_after}</span>` : "";
     return `<div style="margin-left:${depth * 20}px;padding:7px 0;${depth ? "border-left:1px solid var(--rule);padding-left:13px" : ""}">
-      <strong>${esc(n.title)}</strong>${n.confidence != null
-        ? ` <span class="conf muted small">confidence ${n.confidence}</span>` : ""}${move}
+      <strong>${esc(n.title)}</strong>
       ${n.stance ? ` <span class="chip mini">${esc(n.stance)}</span>` : ""}
       ${!n.challenged ? ` <span class="chip mini">unchallenged</span>` : ""}
     </div>${draw(n.id, depth + 1)}`;
@@ -2068,26 +2167,17 @@ $("#btn-graph").onclick = async () => {
     <p class="small muted">Every branch is a question you chose to follow, and the ones beside it
     that you did not.</p>
     ${draw(0, 0) || "<div class='small muted'>No experiments yet.</div>"}
-    <h3 style="margin-top:22px">Calibration</h3>
-    ${cal.resolved_n
-      ? `<div class="small">${cal.resolved_n} resolved call${cal.resolved_n > 1 ? "s" : ""}.
-         Brier score <strong>${cal.brier_score}</strong>
-         <span class="muted">(0 is perfect, 0.25 is a coin flip)</span></div>
-         ${Object.entries(cal.buckets).map(([k, b]) =>
-           `<div class="small">Said ${k}: right ${b.mean_actual}% of the time
-            <span class="muted">(n=${b.n}, gap ${b.gap > 0 ? "+" : ""}${b.gap})</span></div>`).join("")}`
-      : `<div class="small muted">Nothing resolved yet. Mark commitments held or overturned once
-         you know, and this becomes a calibration curve.</div>`}
-    ${stances.length ? `<h3 style="margin-top:18px">After being challenged</h3>
+    <p class="small" style="margin-top:20px">How often you, and the agent, named what actually went wrong is on the
+      <button class="link" id="g-record">track record</button> page.</p>
+    ${stances.length ? `<h3 style="margin-top:18px">After a second opinion</h3>
       <div class="small">${stances.map(([s, n]) => `${s}: ${n}`).join(", ")}
       <span class="muted">Never moving is stubbornness; always moving is deference.</span></div>` : ""}
     ${pending.length ? `<h3 style="margin-top:22px">Awaiting a verdict</h3>
-      <p class="tiny muted" style="margin-top:-6px">Calibration only counts calls whose outcome
-      you have recorded. These are still open.</p>
+      <p class="tiny muted" style="margin-top:-6px">Readings whose outcome you have not recorded yet.</p>
       ${pending.map(x => `<div class="small" style="padding:4px 0">
         <button class="link" data-goto="${x.commitment_id}">${esc(x.title)}</button>
-        <span class="muted">stated ${x.confidence}</span>
       </div>`).join("")}` : ""}`;
+  $("#g-record").onclick = () => { modal.close(); setPage("record"); };
   $("#modal-body").querySelectorAll("[data-goto]").forEach(el => el.onclick = async () => {
     const node = g.nodes.find(n => n.commitment_id === +el.dataset.goto);
     modal.close();
@@ -2096,7 +2186,7 @@ $("#btn-graph").onclick = async () => {
   modal.showModal();
 };
 
-let REAGENTS = [];
+let REAGENTS = [], PROTO = null;
 let CONTACTS = [], QUESTIONS = [];
 
 function pctLeft(r) {
@@ -2104,31 +2194,55 @@ function pctLeft(r) {
   return Math.max(0, Math.min(100, Math.round(100 * r.amount_left / r.amount_total)));
 }
 
-async function openBench() {
+// The bench is a page. It also knows where the lab really orders and keeps things,
+// so Benchcraft points at those systems instead of pretending to replace them.
+let BROOT = null, LINKS = {};
+const linkFor = (kind, q) => {
+  const l = LINKS[kind];
+  if (!l || !l.url) return "";
+  return l.url.includes("{q}") ? l.url.replace("{q}", encodeURIComponent(q || "")) : l.url;
+};
+
+async function openBench(root) {
+  if (root) BROOT = root;
   REAGENTS = await api(`/projects/${PROJECT.id}/reagents`);
   const restock = await api(`/projects/${PROJECT.id}/restock`);
-  modal.classList.add("wide");
-  $("#modal-body").innerHTML = `
-    <h2>The bench</h2>
-    <p class="small muted">What you have, what is in it, where you left it, and how much is
+  LINKS = (await api("/settings")).links || {};
+  const order = LINKS.order && LINKS.order.url ? LINKS.order : null;
+  BROOT.innerHTML = `<div class="td-wrap">
+    <h1 class="td-h">The bench</h1>
+    <p class="small muted" style="margin-top:-6px">What you have, what is in it, where you left it, and how much is
     left. Low stock is arithmetic, not a guess.</p>
 
-    ${restock.length ? `<div class="card" style="background:var(--amber-soft);border-color:var(--amber-line)">
-      <h3 style="color:var(--amber)">Tell the lab manager</h3>
+    <div class="bn-links">
+      ${["order", "inventory"].map(k => {
+        const l = LINKS[k];
+        const name = k === "order" ? "Orders go through" : "Stock and cells are tracked in";
+        return `<div class="bn-link"><span class="tiny muted">${name}</span>
+          ${l && l.url ? `<a href="${esc(linkFor(k, ""))}" target="_blank" rel="noopener">${esc(l.name || l.url)}</a>` : `<span class="tiny muted">not set</span>`}
+          <button class="link" data-setlink="${k}">${l && l.url ? "change" : "set"}</button></div>`;
+      }).join("")}
+      <button class="ghost sm" id="bn-import">Import a stock list</button>
+    </div>
+    <div id="bn-panel"></div>
+
+    ${restock.length ? `<div class="card" style="background:var(--amber-soft);border-color:var(--amber-line);margin-top:14px">
+      <h3 style="color:var(--amber)">To reorder</h3>
       ${restock.map(r => `<div class="small" style="margin-bottom:5px">
         <strong>${esc(r.name)}</strong>
         ${r.status === "out" ? "is out" : `is down to ${r.amount_left}${esc(r.unit)}`}
         ${r.percent_left != null ? `<span class="muted">(${r.percent_left}%)</span>` : ""}
         ${r.supplier ? `<span class="muted">, ${esc(r.supplier)} ${esc(r.catalogue)}</span>` : ""}
+        ${order ? ` <a class="tiny" href="${esc(linkFor("order", r.catalogue || r.name))}" target="_blank" rel="noopener">find in ${esc(order.name || "ordering")}</a>` : ""}
       </div>`).join("")}
       <button class="ghost sm" id="copy-restock" style="margin-top:8px">Copy as a list</button>
       <span class="tiny muted" id="copied" style="margin-left:8px"></span>
     </div>` : ""}
 
-    <div class="shelf">
+    <div class="shelf" style="margin-top:16px">
       ${REAGENTS.map(r => {
         const p = pctLeft(r);
-        return `<div class="vial ${r.status}" data-reagent="${r.id}">
+        return `<div class="vial ${r.status}" data-reagent="${r.id}" tabindex="0">
           ${r.status !== "ok" ? `<div class="flag">${r.status === "out" ? "out" : "low"}</div>` : ""}
           ${p != null ? `<div class="fill" style="height:${p}%"></div>` : ""}
           <div class="nm">${esc(r.name)}</div>
@@ -2139,10 +2253,9 @@ async function openBench() {
           ${r.location ? `<div class="loc">${esc(r.location)}</div>` : ""}
         </div>`;
       }).join("")}
-      <div class="vial" id="add-reagent" style="border-style:dashed;justify-content:center;
+      <div class="vial" id="add-reagent" tabindex="0" style="border-style:dashed;justify-content:center;
         align-items:center;color:var(--ink-3)">+ Add something</div>
-    </div>`;
-  modal.showModal();
+    </div></div>`;
 
   const copy = $("#copy-restock");
   if (copy) copy.onclick = async () => {
@@ -2152,20 +2265,101 @@ async function openBench() {
     try { await navigator.clipboard.writeText(text); $("#copied").textContent = "copied"; }
     catch { $("#copied").textContent = "copy did not work here; select the list by hand"; }
   };
-  $("#modal-body").querySelectorAll("[data-reagent]").forEach(el =>
-    el.onclick = () => openReagent(+el.dataset.reagent));
+  BROOT.querySelectorAll("[data-reagent]").forEach(el => {
+    el.onclick = () => openReagent(+el.dataset.reagent);
+    el.onkeydown = (e) => { if (e.key === "Enter") openReagent(+el.dataset.reagent); };
+  });
   $("#add-reagent").onclick = () => reagentForm(null);
+  BROOT.querySelectorAll("[data-setlink]").forEach(b => b.onclick = () => linkForm(b.dataset.setlink));
+  $("#bn-import").onclick = importForm;
+}
+
+function linkForm(kind) {
+  const l = LINKS[kind] || {};
+  $("#bn-panel").innerHTML = `<div class="bn-panel">
+    <h3>${kind === "order" ? "Where the lab orders" : "Where the lab tracks stock and cells"}</h3>
+    <p class="tiny muted" style="margin-top:-6px">${kind === "order"
+      ? "Cluster Market, Quartzy, a university purchasing page: whatever your lab uses."
+      : "LabCup, a LIMS, a shared sheet: whatever your lab uses."} Put <code>{q}</code> in the address where a search term goes, and each item links straight to it.</p>
+    <div class="ctx-row" style="grid-template-columns:1fr 2fr">
+      <input id="bl-name" placeholder="name" value="${esc(l.name || "")}">
+      <input id="bl-url" placeholder="https://... with {q} for the search term" value="${esc(l.url || "")}">
+    </div>
+    <div class="row" style="margin-top:8px"><button class="sm" id="bl-save">Save</button><button class="link" id="bl-x">cancel</button></div>
+    <div class="err tiny" id="bl-err"></div></div>`;
+  $("#bl-x").onclick = () => { $("#bn-panel").innerHTML = ""; };
+  $("#bl-save").onclick = async () => {
+    const url = $("#bl-url").value.trim();
+    if (url && !/^https:\/\//.test(url)) { $("#bl-err").textContent = "Use an https:// address."; return; }
+    await api("/settings", "PUT", { links: { ...LINKS, [kind]: { name: $("#bl-name").value.trim(), url } } });
+    openBench();
+  };
+}
+
+// A CSV exported from LabCup, Quartzy or a shared sheet, mapped column by column.
+const STOCK_FIELDS = [
+  ["name", "Name", /^(name|item|product|reagent|description|item name|product name)$/i],
+  ["supplier", "Supplier", /^(supplier|vendor|manufacturer|company|brand)$/i],
+  ["catalogue", "Catalogue no.", /^(cat(alog(ue)?)?\s*(no\.?|number|#)?|catalog(ue)?|product (code|number)|sku|ref)$/i],
+  ["lot", "Lot", /^(lot|lot\s*(no\.?|number|#)|batch)$/i],
+  ["amount_left", "Amount", /^(amount|quantity|qty|volume|amount left|remaining)$/i],
+  ["unit", "Unit", /^(unit|units|uom)$/i],
+  ["location", "Location", /^(location|storage|where|shelf|freezer|room)$/i],
+];
+function importForm() {
+  $("#bn-panel").innerHTML = `<div class="bn-panel">
+    <h3>Import a stock list</h3>
+    <p class="tiny muted" style="margin-top:-6px">A CSV export from LabCup, Quartzy or your own sheet. You check the columns before anything is added.</p>
+    <input type="file" id="bi-file" accept=".csv,.tsv,.txt,text/csv">
+    <div id="bi-map"></div><div class="err tiny" id="bi-err"></div></div>`;
+  $("#bi-file").onchange = async () => {
+    const f = $("#bi-file").files[0];
+    if (!f) return;
+    const rows = Dfiles.parse(await f.text());
+    if (rows.length < 2) { $("#bi-err").textContent = "That file has no rows under a header."; return; }
+    const head = rows[0].map(h => h.trim());
+    const guess = (re) => head.findIndex(h => re.test(h));
+    $("#bi-map").innerHTML = `<div class="calc-grid" style="margin-top:10px">${STOCK_FIELDS.map(([k, l, re]) => `<div>
+      <label style="margin:0 0 4px">${l}</label><select data-map="${k}"><option value="-1">not in this file</option>
+      ${head.map((h, i) => `<option value="${i}" ${guess(re) === i ? "selected" : ""}>${esc(h)}</option>`).join("")}</select></div>`).join("")}</div>
+      <p class="tiny muted">${rows.length - 1} rows. Items whose name matches something already on the bench are skipped.</p>
+      <button class="sm" id="bi-go">Add to the bench</button> <span class="tiny muted" id="bi-msg"></span>`;
+    $("#bi-go").onclick = async () => {
+      const map = Object.fromEntries([...$("#bi-map").querySelectorAll("[data-map]")].map(s => [s.dataset.map, +s.value]));
+      if (map.name < 0) { $("#bi-err").textContent = "Pick the column that holds the name."; return; }
+      const have = new Set(REAGENTS.map(r => r.name.toLowerCase()));
+      let n = 0;
+      $("#bi-go").disabled = true;
+      for (const row of rows.slice(1)) {
+        const v = (k) => map[k] >= 0 ? String(row[map[k]] ?? "").trim() : "";
+        const name = v("name");
+        if (!name || have.has(name.toLowerCase())) continue;
+        const amt = parseFloat(v("amount_left"));
+        await api(`/projects/${PROJECT.id}/reagents`, "POST", {
+          name, kind: "reagent", supplier: v("supplier"), catalogue: v("catalogue"), lot: v("lot"),
+          unit: v("unit"), amount_total: Number.isFinite(amt) ? amt : null, amount_left: Number.isFinite(amt) ? amt : null, location: v("location"),
+        });
+        have.add(name.toLowerCase()); n += 1;
+        $("#bi-msg").textContent = `${n} added`;
+      }
+      await loadReagents();
+      openBench();
+    };
+  };
 }
 
 async function openReagent(id) {
   const r = await api(`/reagents/${id}`);
   const p = pctLeft(r);
-  modal.classList.add("wide");
-  $("#modal-body").innerHTML = `
+  const order = LINKS.order && LINKS.order.url ? LINKS.order : null;
+  const inv = LINKS.inventory && LINKS.inventory.url ? LINKS.inventory : null;
+  BROOT.innerHTML = `<div class="td-wrap">
     <button class="link" id="back-bench">back to the bench</button>
-    <h2 style="margin-top:8px">${esc(r.name)}</h2>
+    <h1 class="td-h" style="margin-top:8px">${esc(r.name)}</h1>
     <div class="small muted">${esc(r.kind)}${r.status !== "ok"
-      ? ` <span class="pill ${r.status === "out" ? "" : "on"}">${r.status}</span>` : ""}</div>
+      ? ` <span class="pill ${r.status === "out" ? "" : "on"}">${r.status}</span>` : ""}
+      ${order ? ` <a class="tiny" href="${esc(linkFor("order", r.catalogue || r.name))}" target="_blank" rel="noopener">reorder in ${esc(order.name || "ordering")}</a>` : ""}
+      ${inv ? ` <a class="tiny" href="${esc(linkFor("inventory", r.catalogue || r.name))}" target="_blank" rel="noopener">find in ${esc(inv.name || "inventory")}</a>` : ""}</div>
 
     <dl class="kv" style="margin-top:16px">
       ${r.supplier ? `<dt>Supplier</dt><dd>${esc(r.supplier)} ${esc(r.catalogue)}</dd>` : ""}
@@ -2189,10 +2383,10 @@ async function openReagent(id) {
             c.source_lot ? `, lot ${esc(c.source_lot)}` : ""}</span>` : ""}
           <button class="link" data-delcomp="${c.id}">remove</button></dd>`).join("")}</dl>`
       : ""}
-    <div class="row" style="margin-top:10px">
-      <input id="comp-name" placeholder="component" style="flex:2">
-      <input id="comp-conc" placeholder="final conc." style="flex:1">
-      <select id="comp-src" style="flex:1.4">
+    <div class="row" style="margin-top:10px;flex-wrap:wrap">
+      <input id="comp-name" placeholder="component" style="flex:2;min-width:140px">
+      <input id="comp-conc" placeholder="final conc." style="flex:1;min-width:100px">
+      <select id="comp-src" style="flex:1.4;min-width:120px">
         <option value="">made from</option>
         ${REAGENTS.filter(x => x.id !== r.id).map(x =>
           `<option value="${x.id}">${esc(x.name)}</option>`).join("")}
@@ -2212,21 +2406,21 @@ async function openReagent(id) {
       <button class="link" data-deluse="${u.id}">undo</button>
     </div>`).join("") : `<div class="small muted">Not logged against anything yet.</div>`}
 
-    <div class="row" style="margin-top:12px">
-      <input id="use-amt" type="number" step="any" placeholder="amount" style="flex:1">
-      <input id="use-note" placeholder="what for" style="flex:2">
-      <button class="ghost sm" id="use-add">Log use${EXP ? " here" : ""}</button>
+    <div class="row" style="margin-top:12px;flex-wrap:wrap">
+      <input id="use-amt" type="number" step="any" placeholder="amount" style="flex:1;min-width:90px">
+      <input id="use-note" placeholder="what for" style="flex:2;min-width:140px">
+      <button class="ghost sm" id="use-add">Log use${fromEntry() ? " there" : ""}</button>
     </div>
-    ${EXP ? `<div class="tiny muted" style="margin-top:5px">Logs against
+    ${fromEntry() ? `<div class="tiny muted" style="margin-top:5px">Logs against
       <strong>${esc(EXP.title)}</strong> and subtracts from stock.</div>` : ""}
 
     <div class="row" style="margin-top:22px">
       <button class="ghost sm" id="edit-reagent">Edit details</button>
       <button class="ghost sm" id="archive-reagent">Archive</button>
     </div>
-    <div class="err" id="r-err"></div>`;
+    <div class="err" id="r-err"></div></div>`;
 
-  $("#back-bench").onclick = openBench;
+  $("#back-bench").onclick = () => openBench();
   $("#comp-add").onclick = async () => {
     const name = $("#comp-name").value.trim();
     if (!name) return;
@@ -2236,22 +2430,22 @@ async function openReagent(id) {
     });
     openReagent(id);
   };
-  $("#modal-body").querySelectorAll("[data-delcomp]").forEach(el => el.onclick = async () => {
+  BROOT.querySelectorAll("[data-delcomp]").forEach(el => el.onclick = async () => {
     await api(`/components/${el.dataset.delcomp}`, "DELETE"); openReagent(id);
   });
   $("#use-add").onclick = async () => {
     const amt = $("#use-amt").value;
+    const into = fromEntry();
     await api(`/reagents/${id}/use`, "POST", {
-      experiment_id: EXP ? EXP.id : null,
+      experiment_id: into ? into.id : null,
       amount: amt ? +amt : null, note: $("#use-note").value.trim(),
     });
-    if (EXP) EXP = await api(`/experiments/${EXP.id}`);
-    render();
+    if (into) EXP = await api(`/experiments/${into.id}`);
     openReagent(id);
   };
-  $("#modal-body").querySelectorAll("[data-deluse]").forEach(el => el.onclick = async () => {
+  BROOT.querySelectorAll("[data-deluse]").forEach(el => el.onclick = async () => {
     await api(`/uses/${el.dataset.deluse}`, "DELETE");
-    if (EXP) { EXP = await api(`/experiments/${EXP.id}`); render(); }
+    if (EXP) EXP = await api(`/experiments/${EXP.id}`);
     openReagent(id);
   });
   $("#edit-reagent").onclick = () => reagentForm(r);
@@ -2262,9 +2456,9 @@ async function openReagent(id) {
 
 function reagentForm(r) {
   const v = (k, d = "") => esc(r && r[k] != null ? r[k] : d);
-  $("#modal-body").innerHTML = `
+  BROOT.innerHTML = `<div class="td-wrap" style="max-width:820px">
     <button class="link" id="back-bench2">back to the bench</button>
-    <h2 style="margin-top:8px">${r ? "Edit" : "Add"}</h2>
+    <h1 class="td-h" style="margin-top:8px">${r ? "Edit" : "Add"}</h1>
     <label>Name</label><input id="f-name" value="${v("name")}">
     <div class="ctx-row" style="grid-template-columns:1fr 1fr">
       <div><label>Supplier</label><input id="f-supplier" value="${v("supplier")}"></div>
@@ -2274,7 +2468,7 @@ function reagentForm(r) {
       <div><label>Lot</label><input id="f-lot" value="${v("lot")}"></div>
       <div><label>Concentration</label><input id="f-conc" value="${v("concentration")}"></div>
     </div>
-    <div class="ctx-row" style="grid-template-columns:1fr 1fr 1fr 1fr">
+    <div class="ctx-row" style="grid-template-columns:repeat(auto-fill,minmax(120px,1fr))">
       <div><label>Total</label><input id="f-total" type="number" step="any" value="${v("amount_total")}"></div>
       <div><label>Left</label><input id="f-left" type="number" step="any" value="${v("amount_left")}"></div>
       <div><label>Unit</label><input id="f-unit" value="${v("unit")}"></div>
@@ -2288,8 +2482,8 @@ function reagentForm(r) {
     </div>
     <label>Notes</label><textarea id="f-notes" rows="2">${v("notes")}</textarea>
     <div style="margin-top:16px"><button id="f-save">Save</button></div>
-    <div class="err" id="f-err"></div>`;
-  $("#back-bench2").onclick = openBench;
+    <div class="err" id="f-err"></div></div>`;
+  $("#back-bench2").onclick = () => openBench();
   $("#f-save").onclick = async () => {
     const num = (id) => $(id).value === "" ? null : +$(id).value;
     const body = {
@@ -2305,13 +2499,12 @@ function reagentForm(r) {
     try {
       if (r) await api(`/reagents/${r.id}`, "PUT", body);
       else await api(`/projects/${PROJECT.id}/reagents`, "POST", body);
+      await loadReagents();
       openBench();
     } catch (e) { $("#f-err").textContent = e.message; }
   };
 }
 
-$("#btn-bench").onclick = openBench;
-$("#btn-freezer").onclick = () => { modal.classList.add("wide"); openFreezer(PROJECT.id, TODO_ON ? null : EXP, async () => { if (EXP && !TODO_ON) { EXP = await api(`/experiments/${EXP.id}`); } }); };
 $("#btn-slides").onclick = () => openSlides(PROJECT, TODO_ON ? null : EXP, FOLDERS, AI);
 modal.addEventListener("close", () => {
   if (PROJECT) loadReagents();
@@ -2340,9 +2533,12 @@ const CALC_FORMS = {
   serial: { label: "Serial dilution", fields: [
     ["start", "starting conc.", "number", 1], ["unit", "", "molar", "mM"],
     ["fold", "fold per step", "number", 10], ["steps", "steps", "number", 5]] },
+  count: { label: "Cell count", fields: [
+    ["cells", "live cells counted", "number", 200], ["squares", "large squares", "number", 4],
+    ["dilution", "dilution factor", "number", 2], ["viability_dead", "dead cells (optional)", "number", ""]] },
   seeding: { label: "Cell seeding", fields: [
-    ["density", "cells per unit", "number", 50000],
-    ["area_or_volume", "amount", "number", 6], ["unit", "unit name", "text", "cm2"]] },
+    ["count", "cells per mL counted", "number", 1000000], ["want", "cells wanted per well", "number", 10000],
+    ["wells", "wells", "number", 24], ["well_ul", "volume per well (uL)", "number", 100], ["extra", "spare (%)", "number", 10]] },
   rcf: { label: "rpm to x g", fields: [
     ["rpm", "rpm", "number", 3000], ["radius_mm", "rotor radius (mm)", "number", 95]] },
   rpm: { label: "x g to rpm", fields: [
@@ -2351,10 +2547,13 @@ const CALC_FORMS = {
 const MOLAR_UNITS = ["M", "mM", "uM", "nM", "pM"];
 const VOL_UNITS = ["L", "mL", "uL", "nL"];
 
-function openCalc() {
-  modal.classList.remove("wide");
-  drawCalc();
-  modal.showModal();
+// The calculator sits in the rail beside the entry, not in a pop-out over it.
+async function openCalc() {
+  if (PAGE !== "notebook") await setPage("notebook");
+  TAB = "calc";
+  document.querySelectorAll(".tab[data-tab]").forEach(x => x.classList.toggle("on", x.dataset.tab === "calc"));
+  renderRail();
+  if (NARROW.matches) showPane("right");
 }
 
 function drawCalc() {
@@ -2370,9 +2569,9 @@ function drawCalc() {
       <input data-arg="${key}" type="${type}" step="any" value="${esc(dflt)}"></div>`;
   };
 
-  $("#modal-body").innerHTML = `
-    <h2>Calculator</h2>
-    <p class="small muted">Your arithmetic, shown in full. Nothing here calls a model, so it
+  $("#rail").innerHTML = `<div class="ref-body">
+    <h3>Calculator</h3>
+    <p class="tiny muted" style="margin-top:-5px">Your arithmetic, shown in full. Nothing here calls a model, so it
     cannot be confidently wrong.</p>
     <div class="chips" style="margin-bottom:14px">
       ${Object.entries(CALC_FORMS).map(([k, f]) =>
@@ -2385,18 +2584,27 @@ function drawCalc() {
       <div class="ans">${esc(CALC.result.answer)}</div>
       <div class="frm">${esc(CALC.result.formula)}</div>
       <div class="stp">${CALC.result.steps.map(esc).join("<br>")}</div>
+      ${CALC.kind === "count" && CALC.result.value ? `<button class="ghost sm" id="calc-toseed" style="margin-top:12px">Seed from this count</button>` : ""}
       ${EXP ? `<button class="ghost sm" id="calc-save" style="margin-top:12px">
         Save into this entry</button>
         <span class="tiny muted" id="calc-saved" style="margin-left:8px"></span>` : ""}
-    </div>` : ""}`;
+    </div>` : ""}</div>`;
 
-  $("#modal-body").querySelectorAll("[data-kind]").forEach(el => el.onclick = () => {
+  $("#rail").querySelectorAll("[data-kind]").forEach(el => el.onclick = () => {
     CALC.kind = el.dataset.kind; CALC.result = null; drawCalc();
   });
+  const toSeed = $("#calc-toseed");
+  if (toSeed) toSeed.onclick = () => {
+    CALC_FORMS.seeding.fields[0][3] = Math.round(CALC.result.value);
+    CALC.kind = "seeding"; CALC.result = null; drawCalc();
+  };
   $("#calc-go").onclick = async () => {
     const args = {};
-    $("#modal-body").querySelectorAll("[data-arg]").forEach(el => {
+    $("#rail").querySelectorAll("[data-arg]").forEach(el => {
+      if (el.type === "number" && el.value === "") return;
       args[el.dataset.arg] = el.type === "number" ? +el.value : el.value;
+      const f = CALC_FORMS[CALC.kind].fields.find(x => x[0] === el.dataset.arg);
+      if (f) f[3] = el.value;
     });
     try {
       CALC.result = await api("/calc", "POST", { kind: CALC.kind, args });
@@ -2423,10 +2631,12 @@ function showPane(which) {
     p.classList.toggle("showing", !NARROW.matches || p.classList.contains(which)));
   document.querySelectorAll("#panebar .tab").forEach(t =>
     t.classList.toggle("on", t.dataset.pane === which));
+  // Text areas sized while their pane was hidden have no height yet.
+  document.querySelectorAll("#main .rs-v, #mv-text").forEach(el => { el.style.height = "auto"; if (el.scrollHeight) el.style.height = el.scrollHeight + "px"; });
 }
 document.querySelectorAll("#panebar .tab").forEach(t =>
   t.onclick = () => showPane(t.dataset.pane));
-NARROW.addEventListener("change", () => showPane(NARROW.matches ? "center" : "left"));
+NARROW.addEventListener("change", () => { closeSide(); showPane("center"); });
 if (NARROW.matches) showPane("center");
 
 // Everything that happened to this entry, oldest first, including what was removed.
@@ -2459,8 +2669,8 @@ function openSearch() {
       const r = res[+b.dataset.i];
       modal.close();
       if (r.experiment_id) { await setPage("notebook"); await openExperiment(r.experiment_id); return; }
-      if (r.tool === "bench") return openBench();
-      if (r.tool === "freezer") return $("#btn-freezer").click();
+      if (r.tool === "bench") return setPage("bench");
+      if (r.tool === "freezer") return setPage("freezer");
       if (r.tool === "todo") return setPage("todo");
       if (r.tool === "glossary") { TAB = "ref"; renderRail(); }
     });
@@ -2470,49 +2680,22 @@ document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (!modal.open) openSearch(); }
 });
 
-// The week, compiled straight from the record, for supervision or your own Friday look back.
-async function openWeek() {
-  modal.classList.add("wide");
-  const w = await api(`/projects/${PROJECT.id}/week`);
-  const text = weekText(w);
-  $("#modal-body").innerHTML = `<h2>The week</h2><p class="small muted">${esc(w.from)} to ${esc(w.to)}. Compiled from your record; nothing is written for you.</p>
-    <div class="week">
-      ${sec("Entries you worked on", w.entries.map(e => `<li><button class="link" data-wexp="${e.experiment_id}">${esc(e.title)}</button> <span class="tiny muted">${esc([...new Set(e.did)].join(", "))}</span></li>`))}
-      ${sec("Readings", w.readings.map(r => `<li><strong>${esc(r.title)}</strong>: ${esc(r.interpretation)}${r.confidence != null ? ` <span class="tiny muted">${r.confidence}/100</span>` : ""}${r.surprise ? `<div class="tiny">surprised by: ${esc(r.surprise)}</div>` : ""}</li>`))}
-      ${sec("How things turned out", w.outcomes.map(o => `<li><strong>${esc(o.title)}</strong>: ${esc(o.verdict)}${o.confidence != null ? `, you had said ${o.confidence}/100` : ""}${o.notes ? `. ${esc(o.notes)}` : ""}</li>`))}
-      ${sec("Advice you weighed", w.advice.map(a => `<li>${esc(a.source)}: ${esc(a.said)}${a.stance ? ` <span class="tiny muted">${esc(a.stance)}${a.my_reason ? `, because ${esc(a.my_reason)}` : ""}</span>` : ""}</li>`))}
-      ${sec("Used", w.reagents.map(r => `<li>${esc(r.name)}${r.amount ? `, ${+r.amount.toFixed(3)} ${esc(r.unit)}` : ""} <span class="tiny muted">${r.n} time${r.n === 1 ? "" : "s"}</span></li>`).concat(w.cells.map(c => `<li>${esc(c.line)} ${esc(c.type)}${c.passage ? ` P${esc(c.passage)}` : ""}</li>`)))}
-      ${sec("Done", w.done.map(d => `<li>${esc(d)}</li>`))}
-      ${sec("Next, as you wrote it", w.next.map(n => `<li><strong>${esc(n.title)}</strong>: ${esc(n.step)}</li>`))}
-    </div>
-    <div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="ghost" id="wk-copy">Copy as text</button><button class="ghost" id="wk-drive">Save to Google Drive</button><span class="tiny muted" id="wk-msg"></span></div>`;
-  modal.showModal();
-  $("#modal-body").querySelectorAll("[data-wexp]").forEach(b => b.onclick = async () => { modal.close(); await setPage("notebook"); await openExperiment(+b.dataset.wexp); });
-  $("#wk-copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("#wk-msg").textContent = "copied"; } catch { $("#wk-msg").textContent = "copy did not work here"; } };
-  $("#wk-drive").onclick = async () => {
-    $("#wk-msg").textContent = "saving…";
-    try { const out = await api(`/projects/${PROJECT.id}/brief/to_drive`, "POST", { markdown: text }); $("#wk-msg").innerHTML = out.url ? `<a href="${esc(out.url)}" target="_blank" rel="noopener">Open in Google Docs</a>` : "saved"; }
-    catch (e) { $("#wk-msg").textContent = e.message; }
-  };
-  function sec(title, items) { return `<section><h3>${title}</h3>${items.length ? `<ul class="wk">${items.join("")}</ul>` : `<p class="tiny muted">Nothing this week.</p>`}</section>`; }
-}
-function weekText(w) {
-  const L = [`# The week, ${w.from} to ${w.to}`, ""];
-  const part = (t, xs) => { if (xs.length) L.push(`## ${t}`, "", ...xs.map(x => `- ${x}`), ""); };
-  part("Entries", w.entries.map(e => `${e.title} (${[...new Set(e.did)].join(", ")})`));
-  part("Readings", w.readings.map(r => `${r.title}: ${r.interpretation}${r.confidence != null ? ` (${r.confidence}/100)` : ""}${r.surprise ? `. Surprised by: ${r.surprise}` : ""}`));
-  part("How things turned out", w.outcomes.map(o => `${o.title}: ${o.verdict}${o.notes ? `. ${o.notes}` : ""}`));
-  part("Advice weighed", w.advice.map(a => `${a.source}: ${a.said}${a.stance ? ` (${a.stance}${a.my_reason ? `, because ${a.my_reason}` : ""})` : ""}`));
-  part("Used", w.reagents.map(r => `${r.name}${r.amount ? `, ${+r.amount.toFixed(3)} ${r.unit}` : ""}`).concat(w.cells.map(c => `${c.line} ${c.type}${c.passage ? ` P${c.passage}` : ""}`)));
-  part("Done", w.done);
-  part("Next", w.next.map(n => `${n.title}: ${n.step}`));
-  return L.join("\n");
+// A series of runs, or the whole project, as an ASTRA analysis file: each run sheet variable a
+// decision, each run a universe. Readable by Lightcone's astra tools alongside computational work.
+async function exportAstra(folderId) {
+  try {
+    const out = await api(`/projects/${PROJECT.id}/astra${folderId ? `?folder=${folderId}` : ""}`);
+    await B.saveText(out.filename, out.yaml, "application/yaml");
+  } catch (e) {
+    $("#modal-body").innerHTML = `<h2>astra.yaml</h2><div class="err">${esc(e.message)}</div>`;
+    modal.showModal();
+  }
 }
 
 // A short first-run setup: who you are, what you want to get better at, and how much help you want.
 const GOALS = [
   ["confounders", "Spotting confounders and missing controls"],
-  ["calibration", "Knowing how sure to be"],
+  ["calibration", "Working out what went wrong when a run fails"],
   ["record", "Keeping a record someone could follow"],
   ["weighing", "Weighing advice on its reasons"],
   ["writing", "Turning work into writing and slides"],
@@ -2533,7 +2716,6 @@ function welcome(settings) {
     <div class="goals">${GOALS.map(([k, l]) => `<label class="row" style="margin:3px 0;font-weight:400"><input type="checkbox" data-goal="${k}" ${(pr.goals || []).includes(k) ? "checked" : ""} style="width:auto"> ${l}</label>`).join("")}</div>
     <label>How you like to write things down</label>
     <label class="row" style="margin:3px 0;font-weight:400"><input type="checkbox" id="w-guided" ${PREFS.guided ? "checked" : ""} style="width:auto"> Prompt me with questions when I write a reading</label>
-    <label class="row" style="margin:3px 0;font-weight:400"><input type="checkbox" id="w-conf" ${PREFS.confidence ? "checked" : ""} style="width:auto"> Ask how sure I am</label>
     <label class="row" style="margin:3px 0;font-weight:400"><input type="checkbox" id="w-ai" ${AI ? "checked" : ""} style="width:auto"> Turn on agentic help: second opinions, definitions, digests, briefs and slides</label>
     <div class="row" style="margin-top:16px;flex-wrap:wrap">
       <button id="w-go">Start my notebook</button>
@@ -2544,7 +2726,7 @@ function welcome(settings) {
   const save = async () => {
     const profile = { role: $("#w-role").value, lab: $("#w-lab").value, years: $("#w-years").value, what: $("#w-what").value.trim(),
       goals: [...document.querySelectorAll("[data-goal]")].filter(x => x.checked).map(x => x.dataset.goal) };
-    setPref("guided", $("#w-guided").checked); setPref("confidence", $("#w-conf").checked);
+    setPref("guided", $("#w-guided").checked);
     AI = $("#w-ai").checked;
     await api("/settings", "PUT", { profile, onboarded: true, ai: AI });
     paintAi();
@@ -2567,12 +2749,13 @@ function paintAi() {
   const b = $("#btn-ai");
   b.classList.toggle("ai-on", AI);
   b.setAttribute("aria-pressed", String(AI));
-  b.textContent = AI ? "Agentic help: on" : "Agentic help: off";
+  b.title = AI ? "The agent is on: second opinions, suspects, definitions and digests. Its words show in violet." : "The agent is off. Everything else works without it.";
   $("#btn-brief").hidden = !AI;
 }
 $("#btn-ai").onclick = async () => {
   AI = !!(await api("/settings", "PUT", { ai: !AI })).ai;
   paintAi();
+  if (PAGE !== "notebook") { setPage(PAGE); return; }
   if (EXP) render();
   renderRail();
 };
@@ -2581,6 +2764,16 @@ document.addEventListener("click", (e) => {
   const c = e.target.closest("[data-close]");
   if (c) c.closest("dialog").close();
 });
+
+// The More menu: everything that is not a page of its own.
+{
+  const btn = $("#btn-more"), menu = $("#more-menu");
+  const set = (open) => { menu.hidden = !open; btn.setAttribute("aria-expanded", String(open)); };
+  btn.addEventListener("click", (e) => { e.stopPropagation(); set(menu.hidden); });
+  menu.addEventListener("click", (e) => { if (e.target.closest(".mi")) set(false); });
+  document.addEventListener("click", (e) => { if (!menu.hidden && !e.target.closest(".more")) set(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { set(false); btn.focus(); } });
+}
 
 // Shows whether the locked record still checks out, link by link.
 async function paintChain() {
@@ -2593,38 +2786,71 @@ async function paintChain() {
   $("#where").textContent = m.mode === "local" ? "saved in this browser only" : m.error ? `sync problem: ${m.error}` : m.full ? "storage list is full" : "";
 }
 
-// Today and To-do take the whole width; the notebook comes back as it was left.
-let TODO_ON = false, PAGE = "notebook";
-async function setPage(page) {
+// Everything except the notebook is a page of its own and takes the whole width;
+// the notebook comes back as it was left. Nothing important lives in a pop-out.
+let TODO_ON = false, PAGE = "notebook", PREV = "notebook";
+const PAGE_BTN = {
+  notebook: "#pg-notebook", today: "#pg-today", protocols: "#pg-protocols", todo: "#btn-todo",
+  bench: "#btn-bench", freezer: "#btn-freezer", lab: "#btn-lab", claims: "#btn-claims", week: "#btn-week", record: "#btn-record",
+};
+const toEntry = async (id) => { await setPage("notebook"); await openExperiment(id); };
+// The entry you came from, when you came straight from it; tools log against it.
+const fromEntry = () => (PREV === "notebook" && EXP ? EXP : null);
+const PAGES = {
+  today: (root) => showToday(root, PROJECT.id, toEntry, (tool) => tool === "record" ? setPage("record") : tool.startsWith("claims")
+    ? setPage("claims", tool === "claims-questions" ? "questions" : undefined)
+    : setPage("lab", tool === "lab-bookings" ? "bookings" : undefined)),
+  todo: (root) => showTodos(root, PROJECT.id, toEntry),
+  protocols: (root) => showProtocols(root, PROJECT.id, { openEntry: toEntry, ai: AI }),
+  bench: (root) => openBench(root),
+  freezer: (root, arg) => showFreezer(root, PROJECT.id, fromEntry(), async () => { if (EXP) EXP = await api(`/experiments/${EXP.id}`); }, arg),
+  lab: (root, arg) => showLab(root, PROJECT.id, fromEntry(), arg),
+  claims: (root, arg) => Claims.showClaims
+    ? Claims.showClaims(root, PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, tab: arg })
+    : Claims.openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, tab: arg }),
+  week: (root) => showWeek(root, PROJECT.id, { openEntry: toEntry, ai: AI }),
+  record: (root) => showRecord(root, PROJECT.id, { openEntry: toEntry, ai: AI }),
+};
+async function setPage(page, arg) {
+  if (page !== PAGE) PREV = PAGE;
   PAGE = page;
   TODO_ON = page !== "notebook";
   $("#todoview").hidden = !TODO_ON;
   $(".wrap").hidden = TODO_ON;
   $("#panebar").classList.toggle("off", TODO_ON);
   $("#stages").hidden = TODO_ON;
-  for (const [id, p] of [["#pg-notebook", "notebook"], ["#pg-today", "today"], ["#btn-todo", "todo"]]) {
-    $(id).classList.toggle("on", p === page);
-    $(id).toggleAttribute("aria-current", p === page);
+  for (const [p, sel] of Object.entries(PAGE_BTN)) {
+    const el = $(sel);
+    if (!el) continue;
+    el.classList.toggle("on", p === page);
+    el.toggleAttribute("aria-current", p === page);
   }
   $("#btn-pen").hidden = TODO_ON;
-  const toEntry = async (id) => { await setPage("notebook"); await openExperiment(id); };
-  if (page === "todo") await showTodos($("#todoview"), PROJECT.id, toEntry);
-  if (page === "today") await showToday($("#todoview"), PROJECT.id, toEntry, (tool) => tool.startsWith("claims")
-    ? openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, tab: tool === "claims-questions" ? "questions" : "claims" })
-    : openLab(PROJECT.id, null, tool === "lab-bookings" ? "bookings" : undefined));
+  $("#btn-inspector").hidden = TODO_ON;
+  closeSide();
+  if (!TODO_ON) { if (EXP) render(); renderStages(); return; }
+  $("#now-title").innerHTML = `<b>${esc(PAGE_NAME[page] || page)}</b>`;
+  paintTopActs();
+  const root = $("#todoview");
+  root.scrollTop = 0;
+  await PAGES[page](root, arg);
 }
 const setTodo = (on) => setPage(on ? "todo" : "notebook");
 $("#btn-todo").onclick = () => setPage("todo");
 $("#pg-notebook").onclick = () => setPage("notebook");
 $("#pg-today").onclick = () => setPage("today");
-$("#btn-lab").onclick = () => openLab(PROJECT.id, TODO_ON ? null : EXP);
-$("#btn-claims").onclick = () => openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: async (id) => { await setPage("notebook"); await openExperiment(id); } });
+$("#pg-protocols").onclick = () => setPage("protocols");
+$("#btn-lab").onclick = () => setPage("lab");
+$("#btn-claims").onclick = () => setPage("claims");
 $("#btn-search").onclick = openSearch;
-$("#btn-week").onclick = openWeek;
+$("#btn-week").onclick = () => setPage("week");
+$("#btn-record").onclick = () => setPage("record");
+$("#btn-bench").onclick = () => setPage("bench");
+$("#btn-freezer").onclick = () => setPage("freezer");
 
 B.init().then(async () => {
   paintChain();
   await boot();
-  if (location.hash === "#todo") setPage("todo");
-  else if (location.hash === "#today") setPage("today");
+  const h = location.hash.slice(1);
+  if (h && PAGES[h]) setPage(h);
 });

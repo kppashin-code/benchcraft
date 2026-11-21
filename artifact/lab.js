@@ -47,15 +47,12 @@ const TABS = {
 };
 const ORDER = ["trainings", "bookings", "rotas", "checklists", "approvals", "contacts", "labels", "templates_mine"];
 
-let PID = null, EXP = null, TAB = "trainings", ROWS = [], EDIT = null;
+let PID = null, EXP = null, TAB = "trainings", ROWS = [], EDIT = null, ROOT = null;
 
-export async function openLab(projectId, exp, tab) {
-  PID = projectId; EXP = exp; TAB = tab || TAB; EDIT = null;
-  const modal = document.getElementById("modal");
-  modal.classList.add("wide");
+export async function showLab(root, projectId, exp, tab) {
+  ROOT = root; PID = projectId; EXP = exp; TAB = tab || TAB; EDIT = null;
   await load();
   draw();
-  if (!modal.open) modal.showModal();
 }
 
 async function load() { ROWS = TAB === "labels" ? [] : await B.api(`/projects/${PID}/${TABS[TAB].plural}`); }
@@ -95,7 +92,7 @@ function labelText() {
 
 function draw() {
   const t = TABS[TAB];
-  $("#modal-body").innerHTML = `<h2>Lab</h2>
+  ROOT.innerHTML = `<div class="td-wrap"><h1 class="td-h">Lab</h1>
     <div class="chips" style="margin:6px 0 16px">${ORDER.map((k) => `<span class="chip fz-tab ${k === TAB ? "on" : ""}" data-lt="${k}">${k === "labels" ? "Labels" : TABS[k].label}</span>`).join("")}</div>
     ${TAB === "labels" ? labels() : `
       <div class="lab-rows">${ROWS.length ? ROWS.map((r) => `<div class="lab-row">${t.row(r)}
@@ -106,7 +103,7 @@ function draw() {
         ${t.fields.map((f) => input(f, EDIT ? EDIT[f[0]] : f[2] === "date" && ["requested_on", "due"].includes(f[0]) ? today() : f[0] === "buffer_min" ? 30 : undefined)).join("")}
       </div>
       <div class="row" style="margin-top:10px"><button id="lab-save">${EDIT ? "Save" : "Add"}</button>${EDIT ? `<button class="ghost" id="lab-cancel">Cancel</button>` : ""}</div>`}
-    <div class="err" id="lab-err"></div>`;
+    <div class="err" id="lab-err"></div></div>`;
   wire();
 }
 
@@ -116,7 +113,7 @@ async function act(fn) {
 }
 
 function wire() {
-  const body = $("#modal-body");
+  const body = ROOT;
   body.querySelectorAll("[data-lt]").forEach((c) => c.onclick = async () => { TAB = c.dataset.lt; EDIT = null; await load(); draw(); });
   if (TAB === "labels") {
     const paint = () => { $("#lb-out").textContent = labelText(); };

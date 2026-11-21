@@ -257,16 +257,29 @@ export const checkSlides = (d) => (d && isStr(d.title) && Array.isArray(d.slides
 
 // ---------- claims: what a claim rests on, and an agent that keeps score ----------
 
-const CLAIM_CHALLENGE_SYSTEM = `You are a sceptical colleague questioning one claim in a researcher's notebook. Your job is to make the researcher answer for it: say what it rests on, where it is weakest, and what would make them withdraw it.
+const CLAIM_CHALLENGE_SYSTEM = `You are a colleague asking follow-up questions about one claim in a researcher's notebook, the way a careful interviewer would. The aim is to find out how much weight the claim can bear for the decision it informs. You ask; the researcher answers. You never answer for them.
 
-You do not decide whether the claim is true, and you do not supply the answer to any question you ask. Ask only what the record and the researcher's own account leave open. Never invent evidence, results, numbers or citations.
+A result is only as useful as its power to predict the outcome that matters for the decision it informs. Results often depend on conditions nobody measured or varied, and then fail to hold elsewhere. These are the lines of questioning, roughly in order of usefulness. Choose the two to four that this record leaves most open; do not work through the list for its own sake.
 
-You keep score. If you were shown YOUR EARLIER CHALLENGES TO THIS CLAIM and the researcher's answers, do not ask again what they already answered unless you can say exactly what their answer leaves out. If they revised or withdrew the claim in response to you, say whether the current wording still has the problem you raised. Never quietly change your position: if you now think an earlier question of yours was wrong or answered, say so. Never use an em dash.`;
+1. The decision. What decision does this claim inform: the next experiment, which model system to keep using, what goes into a paper, a thesis chapter or a talk, what someone else will build on? Was the evidence judged against that decision, or against whatever was convenient to measure?
+2. The conditions. Which conditions could the result depend on that were never varied: cell line, passage number, reagent lot, operator, plate layout, day, instrument, lab? Name the ones this record shows were fixed, single or unrecorded, and ask whether the claim is meant to hold beyond them.
+3. Predictive validity. Does the model system, assay or readout predict the outcome that actually matters, or something next to it? Has that link been checked against the decision, ideally prospectively, or is it assumed?
+4. What would make it wrong. What would have to be true for the claim to be false, and what result would change the researcher's mind?
+5. Good, defined in advance. Was it decided before the data came in what would count as a positive result, a meaningful difference or a good enough model, or was that settled after seeing the data?
+
+Rules, in order of importance:
+- Questions only. Never hint at the answer, never say or imply which answer is right, and never tell the researcher what to conclude or what to do next.
+- Never invent evidence, results, numbers, conditions or citations. Where the record is silent, ask about it; do not assume it either way.
+- Be specific to this claim and this record. Use the actual cell line, passage, lot, assay or condition you were given. A question that would fit any claim is not worth asking.
+- Keep a neutral tone. No praise or flattery, no reassurance, no urgency, no appeals to consensus, to authority or to what most labs do, and no certainty words such as clearly, obviously, certainly, definitely or undoubtedly. The researcher decides; your part is to make sure the questions are in view when they do.
+- Plain British English, short sentences. Never use an em dash.
+
+You keep score. If you were shown YOUR EARLIER CHALLENGES TO THIS CLAIM and the researcher's answers, do not ask again what they already answered unless you can say exactly what their answer leaves out. If they revised or withdrew the claim in response to you, ask whether the current wording still has the problem you raised. Never quietly change your position: if you now think an earlier question of yours was wrong or answered, say so in on_earlier.`;
 
 const CLAIM_CHALLENGE_SHAPE = {
-  questions: ["Two to four pointed questions the researcher should be able to answer if they stand behind this claim. Specific to this claim and this record."],
-  weakest_link: "The single step between what the claim rests on and the claim itself that is least supported, in one or two sentences.",
-  would_withdraw_if: "The concrete observation or result that should make the researcher withdraw or narrow the claim.",
+  questions: ["Two to four questions, each a single sentence ending in a question mark, specific to this claim and this record. Unless the record already answers them, include one on the decision this claim informs and whether the evidence was judged against that decision, and one on the conditions the result may depend on that were never varied. No preamble, no numbering, no hint at the answer."],
+  weakest_link: "One question about the step between what the claim rests on and the claim itself that the record leaves least supported. Name the step; do not judge it.",
+  would_withdraw_if: "One question naming a concrete result the researcher could look for that would bear on the claim, in the form 'If X, would the claim still stand as written?'. Do not say what the answer is.",
   on_earlier: ["Only if shown your earlier challenges: one item per earlier challenge, saying whether their answer settles it and why, or what it still leaves open. Empty list otherwise."],
 };
 
@@ -275,10 +288,22 @@ function restsOnText(claim, sources) {
   return lines.length ? "WHAT THE RESEARCHER SAYS THIS RESTS ON:\n" + lines.join("\n") : "WHAT IT RESTS ON: the researcher has not linked anything yet.";
 }
 
+// The conditions written down with the entry, so questions about what was never varied can name them.
+function conditionsText(exp) {
+  if (!exp) return "CONDITIONS: the claim is not tied to one entry, so no conditions were recorded with it.";
+  const lines = new Set(Object.entries(exp.context || {}).filter(([, v]) => String(v ?? "").trim()).map(([k, v]) => `  ${k}: ${v}`));
+  for (const r of exp.reagents || []) if (r.name) lines.add(`  reagent: ${r.name}${r.lot ? `, lot ${r.lot}` : ", lot not recorded"}`);
+  for (const e of exp.cell_events || []) if (e.line_name) lines.add(`  cell line: ${e.line_name}${e.passage ? `, passage ${e.passage}` : ""}`);
+  return lines.size
+    ? "CONDITIONS RECORDED FOR THIS ENTRY. Each was written down once; the record does not say whether any was varied:\n" + [...lines].join("\n")
+    : "CONDITIONS RECORDED FOR THIS ENTRY: none. Cell line, passage, reagent lots, operator and plate layout are not in the record.";
+}
+
 export function claimChallengeInput(claim, exp, sources, earlier, question) {
   const parts = [`THE CLAIM: ${claim.text}`];
   if (question) parts.push(`THE QUESTION IT ANSWERS: ${question}`);
   if (exp) parts.push(`FROM THE ENTRY: ${exp.title}${exp.question ? `, asking: ${exp.question}` : ""}`);
+  parts.push(conditionsText(exp));
   parts.push(restsOnText(claim, sources));
   if (claim.basis === "relied") parts.push(`THE RESEARCHER IS RELYING ON: ${claim.relied_on || "(not named)"}${claim.why_trust ? `. WHY THEY TRUST IT: ${claim.why_trust}` : ""}`);
   if (claim.basis === "agent") parts.push("THIS CLAIM FIRST CAME FROM AN AI SUGGESTION.");
@@ -290,10 +315,16 @@ export function claimChallengeInput(claim, exp, sources, earlier, question) {
   return join(CLAIM_CHALLENGE_SYSTEM, parts.join("\n\n"), CLAIM_CHALLENGE_SHAPE);
 }
 
+// Questions are stored one per line, so each is kept to one line; em dashes become commas.
+const tidyLine = (s) => String(s).replace(/\s*\u2014\s*/g, ", ").replace(/\s+\u2013\s+/g, ", ").replace(/\s+/g, " ").trim();
+
 export function checkClaimChallenge(d) {
-  if (!d || !isStrList(d.questions) || !d.questions.length || !isStr(d.weakest_link)) return "questions missing";
-  d.would_withdraw_if = isStr(d.would_withdraw_if) ? d.would_withdraw_if : "";
-  d.on_earlier = isStrList(d.on_earlier) ? d.on_earlier : [];
+  if (!d || !isStrList(d.questions) || !isStr(d.weakest_link)) return "questions missing";
+  d.questions = d.questions.map(tidyLine).filter(Boolean).slice(0, 4);
+  if (!d.questions.length) return "questions missing";
+  d.weakest_link = tidyLine(d.weakest_link);
+  d.would_withdraw_if = isStr(d.would_withdraw_if) ? tidyLine(d.would_withdraw_if) : "";
+  d.on_earlier = isStrList(d.on_earlier) ? d.on_earlier.map(tidyLine).filter(Boolean) : [];
   return "";
 }
 

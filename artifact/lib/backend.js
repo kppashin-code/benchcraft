@@ -8,6 +8,11 @@ import { TEMPLATES, byId as templateById } from "./templates.js";
 import * as datafiles from "./datafiles.js";
 import { suggestQuery } from "./literature.js";
 import { findUses } from "./usage.js";
+import { register as protocolRoutes } from "./protocol_routes.js";
+import { register as dayRoutes } from "./day_routes.js";
+import { register as claimRoutes } from "./claim_routes.js";
+import { register as diagnoseRoutes } from "./diagnose_routes.js";
+import { trackRecord } from "./runlogic.js";
 
 let store = null;
 let recs = [];
@@ -114,6 +119,16 @@ export async function download(rec) {
   if (!d) fail("Downloads are not available in this view.");
   const blob = await (await fetch(fileUrl(rec))).blob();
   await d.save({ filename: rec.filename, data: blob });
+}
+
+// A generated text file (a plate map, astra.yaml), saved through Claude, or the browser outside it.
+export async function saveText(filename, text, type = "text/plain") {
+  const blob = new Blob([text], { type });
+  const d = window.claude ? await window.claude.use("downloads").catch(() => null) : null;
+  if (d) { await d.save({ filename, data: blob }); return; }
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: filename });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 // ---------- pdf text, through pdf.js loaded by the page ----------
@@ -447,6 +462,9 @@ route("PUT", "/settings", async (_, b) => {
   if ("ai" in b) f.ai = !!b.ai;
   if ("profile" in b) f.profile = b.profile;
   if ("onboarded" in b) f.onboarded = !!b.onboarded;
+  // Where the lab orders and tracks stock; only https links, so nothing odd ends up in an href.
+  if ("links" in b) f.links = Object.fromEntries(Object.entries(b.links || {}).filter(([k]) => ["order", "inventory"].includes(k))
+    .map(([k, v]) => [k, { name: String((v || {}).name || "").slice(0, 60), url: /^https:\/\//.test((v || {}).url || "") ? String(v.url).slice(0, 500) : "" }]));
   if (old) await upd(old, f); else await ins("setting", f);
   return all("setting")[0];
 });
@@ -487,6 +505,7 @@ route("POST", "/experiments/{id}/commitments", async ({ id }, b) => {
   const c = await insChained("commitment", {
     experiment_id: Number(id), aim: b.aim || "", expected: b.expected || "", observed: b.observed, interpretation: b.interpretation,
     confidence: b.confidence ?? null, disconfirming: b.disconfirming || "", proposed_next: b.proposed_next || "", surprise: b.surprise || "", particular: b.particular || "", locked_at: now(),
+    ...(Number(b.echo) > 0 ? { echo: Math.min(1, Number(b.echo)) } : {}),
   });
   return { commitment_id: c.id, experiment: exp(id) };
 });
@@ -896,7 +915,8 @@ export async function datasetRows(id) {
 
 route("POST", "/projects/{pid}/brief/to_drive", async ({ pid }, b) => {
   const project = need("project", pid, "project");
-  const f = await drive("create_file", { title: `${project.name} brief, ${new Date().toISOString().slice(0, 10)}`, textContent: b.markdown || "", contentMimeType: "text/markdown" });
+  const what = String(b.title || "brief").replace(/[\r\n]+/g, " ").trim().slice(0, 60) || "brief";
+  const f = await drive("create_file", { title: `${project.name} ${what}, ${new Date().toISOString().slice(0, 10)}`, textContent: b.markdown || "", contentMimeType: "text/markdown" });
   return { id: f.id, url: f.viewUrl || "" };
 });
 
@@ -1081,6 +1101,15 @@ route("GET", "/projects/{pid}/today", ({ pid }) => {
       return { entries: es.length, with_reading: withReading, resolved, missing_controls_flagged: flagged, with_data: es.filter((e) => e.datasets.length || (e.figures || []).length).length };
     })(),
     calibration: calibration(recs, pid),
+    // Who names what went wrong, and whether the agent is being leant on: the track record in brief.
+    track: (() => {
+      const t = trackRecord(all("experiment").filter((e) => e.project_id === pid).map((e) => exp(e.id)), { weighs: judgment(recs, pid), since: new Date(Date.now() - 30 * 86400000).toISOString() });
+      const s = t.signals;
+      const flags = s.thin_sheets.length + s.one_suspect_then_agent.length + s.adopted.length + s.echoes.length;
+      return { total: t.total, you: t.you, agent: t.agent, asked: t.asked, nobody: t.nobody, flags,
+        open: all("experiment").filter((e) => e.project_id === pid && e.outcome && ["partly", "failed"].includes(e.outcome.status) && !all("cause").some((c) => c.experiment_id === e.id))
+          .map((e) => ({ experiment_id: e.id, title: e.title, since: String(e.outcome.at || e.created_at).slice(0, 10) })) };
+    })(),
   };
 });
 
@@ -1480,6 +1509,12 @@ route("GET", "/projects/{pid}/standing", ({ pid }) => standing(recs, Number(pid)
 // Questions you chose to pursue, why they matter to you, and what each one gave you.
 crud("question", "questions", ["text", "why", "status", "yielded"], needName("text", "Write the question."));
 
+// Routes that live in their own files get the same helpers the routes above use.
+{
+  const h = { route, all, get, need, ins, insChained, upd, del, now, fail, exp, ask, zot, recs: () => recs, listReagents };
+  for (const reg of [protocolRoutes, dayRoutes, claimRoutes, diagnoseRoutes]) reg(h);
+}
+
 async function R_get(path) { return api(path); }
 
 export async function api(path, method = "GET", body) {
@@ -1513,12 +1548,12 @@ export async function uploadDataset(eid, file, kind) {
   return { dataset_id: d.id, experiment: exp(e.id) };
 }
 
-export async function uploadRecording(eid, file) {
+export async function uploadRecording(eid, file, { duration_s = null } = {}) {
   need("experiment", eid, "experiment");
   if (!/^(audio|video)\//.test(file.type)) fail(`Unsupported file type '${datafiles.suffixOf(file.name)}'`);
   const asset = await putFile(file);
   const r = await ins("recording", {
-    experiment_id: Number(eid), filename: file.name, asset_id: asset.id, duration_s: null,
+    experiment_id: Number(eid), filename: file.name, asset_id: asset.id, duration_s: Number.isFinite(duration_s) ? duration_s : null,
     transcript: "", transcript_engine: "", transcript_state: "pending", transcript_error: "",
   });
   return { recording_id: r.id, experiment: exp(eid) };
