@@ -14,7 +14,7 @@ export async function showToday(root, projectId, onOpenExperiment, onOpenTool) {
   ROOT = root; PID = projectId; OPEN_EXP = onOpenExperiment; OPEN_TOOL = onOpenTool;
   T = await B.api(`/projects/${PID}/today`);
   draw();
-  // Each viewer's own Google Calendar, if they have connected it in claude.ai.
+  // The viewer's Google Calendar, once it can be connected (see planning/).
   try { const out = await B.api("/calendar/day"); CALEV = out.events; SOURCES = out.sources; CALSTATE = "on"; }
   catch (e) { CALEV = null; SOURCES = []; CALSTATE = /not_connected/.test(e.message) ? "off" : /not_granted/.test(e.message) ? "denied" : e.message; }
   draw();
@@ -65,31 +65,30 @@ function dayStrip() {
   const clashes = items.filter((i) => i.kind === "event").filter((e) => items.some((b) => b.kind === "maker" && e.start < b.end && b.start < e.end));
   const hours = [];
   for (let h = Math.ceil(lo / 60); h <= Math.floor(hi / 60); h++) hours.push(h);
-  return `<section class="td-sec">
-    <div class="row" style="justify-content:space-between;flex-wrap:wrap">
-      <h3 style="margin:0">${DAYS[new Date().getDay()]}</h3>
-      <div class="row tiny muted" style="gap:12px;flex-wrap:wrap">
-        <span><i class="key maker"></i>maker time</span><span><i class="key manager"></i>manager time</span>
-        <span><i class="key booking"></i>bookings</span><span><i class="key event"></i>calendar</span>
-      </div>
+  const kinds = new Set(items.map((i) => i.kind));
+  const legend = [["maker", "maker time"], ["manager", "manager time"], ["booking", "bookings"], ["event", "calendar"]].filter(([k]) => kinds.has(k));
+  return `<section class="td-block">
+    <div class="td-sh">${sh("Your day", "clock")}
+      ${legend.length ? `<div class="row tiny muted" style="gap:12px;flex-wrap:wrap">${legend.map(([k, l]) => `<span><i class="key ${k}"></i>${l}</span>`).join("")}</div>` : ""}
     </div>
     ${items.length ? `<div class="strip">
       ${hours.map((h) => `<span class="hr" style="left:${pct(h * 60)}%">${h}</span>`).join("")}
       ${items.map((i) => `<div class="blk ${i.kind}" style="left:${pct(i.start)}%;width:${Math.max(1.5, pct(i.end) - pct(i.start))}%" title="${esc(i.label)}"><span>${esc(i.label)}</span></div>`).join("")}
-    </div>` : ""}
-    ${clashes.length ? `<p class="small" style="color:var(--amber);margin:8px 0 0">${clashes.length} meeting${clashes.length > 1 ? "s" : ""} cut${clashes.length > 1 ? "" : "s"} into maker time today: ${clashes.map((c) => esc(c.label)).join(", ")}.</p>` : ""}
-    ${!blocks.length ? `<p class="small muted" style="margin:8px 0 0">No maker or manager blocks for ${DAYS[new Date().getDay()]} yet. Set your week below, so bench time is protected before the meetings land.</p>` : ""}
-    <div class="row" style="gap:18px;flex-wrap:wrap;margin-top:12px">
-      <details class="plan-edit"><summary class="small">Set my week</summary>${planEditor()}</details>
-      <details class="plan-edit cal-edit"><summary class="small">My calendars</summary>${calendarsEditor()}</details>
-    </div>
-    <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:10px">
-      ${CALSTATE === "on" ? `<span class="tiny muted">Showing ${SOURCES.filter((x) => x.on && x.name).map((x) => esc(x.name)).join(", ") || "your calendars"}.</span>
-        ${blocks.filter((b) => b.type === "maker").map((b) => `<button class="ghost sm" data-protect="${b.id}">Hold ${esc(b.start)}–${esc(b.end)} on my calendar</button>`).join("")}
-        <span class="tiny muted" id="protect-msg"></span>`
-      : `<label class="ghost sm ics-btn">Add my calendar from a .ics file<input type="file" id="ics" accept=".ics,text/calendar" hidden></label>
-      <span class="tiny muted">${EVENTS.length ? `${EVENTS.length} events loaded on this device. ` : ""}${CALSTATE === "denied" ? "Benchcraft was not allowed to read your calendar here; allow it from the artifact's permissions menu." : "To see your Google Calendar here, connect it once in claude.ai under Settings, Connectors. It stays on your own account."}</span>
-      ${EVENTS.length ? `<button class="link" id="ics-clear">clear</button>` : ""}`}
+    </div>` : `<p class="small muted td-quiet">Nothing planned for ${DAYS[new Date().getDay()]}. Mark your maker and manager time so bench time is protected before the meetings land.</p>`}
+    ${clashes.length ? `<p class="small" style="color:var(--warn);margin:8px 0 0">${clashes.length} meeting${clashes.length > 1 ? "s" : ""} cut${clashes.length > 1 ? "" : "s"} into maker time today: ${clashes.map((c) => esc(c.label)).join(", ")}.</p>` : ""}
+    <div class="td-setup">
+      <details class="plan-edit"><summary>${ico("calendar-cog")}Set my week</summary><div class="td-setup-body">${planEditor()}</div></details>
+      <details class="plan-edit cal-edit"><summary>${ico("calendar-plus")}Calendars</summary><div class="td-setup-body">
+        ${calendarsEditor()}
+        <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:10px">
+        ${CALSTATE === "on" ? `<span class="tiny muted">Showing ${SOURCES.filter((x) => x.on && x.name).map((x) => esc(x.name)).join(", ") || "your calendars"}.</span>
+          ${blocks.filter((b) => b.type === "maker").map((b) => `<button class="ghost sm" data-protect="${b.id}">Hold ${esc(b.start)}–${esc(b.end)} on my calendar</button>`).join("")}
+          <span class="tiny muted" id="protect-msg"></span>`
+        : `<label class="ghost sm ics-btn">Add a .ics file<input type="file" id="ics" accept=".ics,text/calendar" hidden></label>
+          <span class="tiny muted">${EVENTS.length ? `${EVENTS.length} events loaded on this device. ` : ""}Connecting Google Calendar directly is coming; until then, export a .ics file.</span>
+          ${EVENTS.length ? `<button class="link" id="ics-clear">clear</button>` : ""}`}
+        </div>
+      </div></details>
     </div>
   </section>`;
 }
@@ -101,7 +100,7 @@ function calendarsEditor() {
   const linkErr = SOURCES.find((x) => x.kind === "link" && !x.name && x.error);
   return `<div class="cal-list">
     ${g.length ? `<div class="sub-h">Google</div>${g.map((c) => `<label class="row" style="margin:3px 0;font-weight:400"><input type="checkbox" data-gcal="${esc(c.id)}" ${c.on ? "checked" : ""} style="width:auto"> ${esc(c.name)}</label>`).join("")}`
-      : `<p class="tiny muted">Google Calendar connects under claude.ai Settings, Connectors.</p>`}
+      : `<p class="tiny muted">Connecting Google Calendar directly is coming.</p>`}
     <div class="sub-h">Calendar links</div>
     ${links.map((l) => `<div class="row small" style="margin:3px 0">${esc(l.name)}${l.error ? ` <span class="tiny" style="color:var(--amber)">could not be read: ${esc(l.error)}</span>` : ""}<button class="link" data-rmlink="${esc(l.name)}">remove</button></div>`).join("")}
     ${linkErr ? `<p class="tiny muted">Calendar links are read by the Benchcraft helper on your Mac, which answers when Benchcraft is open in the Claude desktop app.</p>` : `
@@ -132,18 +131,67 @@ function planEditor() {
     <p class="tiny muted" style="margin-top:6px">A maker morning and a manager afternoon is a common split: one long stretch for the bench or analysis, meetings batched after.</p>`;
 }
 
-// What the work is for. Ends get revisited too, not only the means to them.
-function purposeBox() {
+const ico = (name) => `<i data-lucide="${name}" aria-hidden="true"></i>`;
+const sh = (title, icon, n) => `<h3 class="td-h3">${ico(icon)}${esc(title)}${n ? `<span class="td-n">${n}</span>` : ""}</h3>`;
+
+// What the work is for, as one quiet line under the date. Ends get revisited too.
+function purposeLine() {
   const p = T.purpose;
   const stale = p && (Date.now() - Date.parse(p.created_at)) > 30 * 86400000;
-  return `<div class="purpose">
-    <div class="sub-h" style="margin-top:0">What this work is for</div>
-    ${p ? `<div class="ptext">${esc(p.text)}</div><div class="tiny muted">written ${esc(p.created_at.slice(0, 10))}${stale ? `. A month on: is it still what matters, or has the work shown you something else?` : ""}</div>` : `<div class="small muted">A sentence or two on what you are trying to find out, and why it matters to you. You can revise it as the work changes your mind.</div>`}
-    <details style="margin-top:6px" ${p ? "" : "open"}><summary class="tiny">${p ? "Revise it" : "Write it"}</summary>
-      <textarea id="pp-text" rows="2" style="margin-top:6px">${esc(p ? p.text : "")}</textarea>
-      ${p ? `<input id="pp-why" placeholder="what changed your mind, if anything" style="margin-top:5px">` : ""}
-      <button class="ghost sm" id="pp-save" style="margin-top:6px">Save</button></details>
-  </div>`;
+  return `<details class="td-purpose">
+    <summary>${p
+      ? `<span class="td-purpose-text">${esc(p.text)}</span><span class="td-purpose-act">${stale ? "A month on, still true? Revise" : "Revise"}</span>`
+      : `<span class="td-purpose-add">${ico("compass")}Say what this work is for</span>`}</summary>
+    <div class="td-purpose-edit">
+      ${p ? `<p class="tiny muted">Written ${esc(p.created_at.slice(0, 10))}.</p>` : `<p class="small muted">A sentence or two on what you are trying to find out, and why it matters to you. You can revise it as the work changes your mind.</p>`}
+      <textarea id="pp-text" rows="2">${esc(p ? p.text : "")}</textarea>
+      ${p ? `<input id="pp-why" placeholder="what changed your mind, if anything" style="margin-top:6px">` : ""}
+      <button class="sm" id="pp-save" style="margin-top:8px">Save</button>
+    </div>
+  </details>`;
+}
+
+// Everything in the notebook that is waiting on you, most pressing kind first.
+// kind sets the colour (DESIGN.md: colour is meaning): outcome = your call, owed = a debt,
+// low/out = stock, next = ready to start, due and admin = neutral.
+function focusItems() {
+  const t = T, out = [];
+  for (const w of t.waiting) out.push({ kind: "outcome", icon: "flag", title: w.title, exp: w.experiment_id, what: "Record how it turned out", meta: `reading ${w.since}${w.confidence != null ? `, you said ${w.confidence}/100` : ""}` });
+  for (const o of t.standing.owed.slice(0, 6)) out.push({ kind: "owed", icon: "message-circle-question", title: o.claim, exp: o.experiment_id, tool: o.experiment_id ? "" : "claims", what: `Answer ${o.by}: ${o.text.split("\n")[0]}`, meta: o.date });
+  for (const n of t.next) out.push({ kind: "next", icon: "flask-conical", title: n.title, exp: n.experiment_id, what: `Next: ${n.step}`, meta: `from ${n.since}` });
+  for (const r of t.low_reagents) out.push({ kind: r.status === "out" ? "out" : "low", icon: "package", title: r.name, tool: "bench", what: r.status === "out" ? "Out" : `${r.amount_left}${r.unit || ""} left`, meta: "Bench" });
+  for (const l of t.short_lines) out.push({ kind: "low", icon: "snowflake", title: l.name, tool: "freezer", what: `${l.vials_left} vial${l.vials_left === 1 ? "" : "s"} left, below ${l.min_vials}`, meta: "Freezer" });
+  for (const x of t.due) out.push({ kind: "due", icon: "calendar-clock", title: x.title, tool: "todo", what: "Due this week", meta: x.due });
+  for (const k of t.checklists.filter((k) => !k.done_today)) out.push({ kind: "admin", icon: "clipboard-check", title: k.name, tool: "lab", what: "Not done today", meta: "Lab" });
+  for (const x of t.trainings.filter((x) => x.status !== "done")) out.push({ kind: "admin", icon: "graduation-cap", title: x.name, tool: "lab", what: `Training, ${x.status || "to do"}`, meta: "Lab" });
+  for (const x of t.approvals.filter((x) => (x.status || "pending") === "pending")) out.push({ kind: "admin", icon: "stamp", title: x.what, tool: "lab", what: "Approval pending", meta: "Lab" });
+  for (const x of t.rota) out.push({ kind: "admin", icon: "repeat", title: x.task, tool: "lab", what: x.who ? `Rota, ${x.who}` : "Rota", meta: x.due });
+  return out;
+}
+
+function focusRow(f) {
+  const target = f.exp ? `data-exp="${f.exp}"` : f.tool ? `data-tool="${f.tool}"` : "";
+  return `<li><button class="fi k-${f.kind}" ${target}>
+    <span class="fi-ic">${ico(f.icon)}</span>
+    <span class="fi-body"><span class="fi-t">${esc(f.title)}</span><span class="fi-what">${esc(f.what)}</span></span>
+    <span class="fi-meta">${esc(f.meta || "")}</span>
+    <span class="fi-go">${ico("chevron-right")}</span>
+  </button></li>`;
+}
+
+function focusBlock() {
+  const items = focusItems();
+  if (!items.length) return `<section class="td-focus td-focus-empty">
+    <span class="fi-ic k-ok">${ico("check")}</span>
+    <div><div class="td-empty-t">Nothing is waiting on you</div>
+    <div class="small muted">Readings waiting on an outcome, challenges to answer, next experiments, low stock and due to-dos land here.</div></div>
+  </section>`;
+  const SHOW = 7;
+  return `<section class="td-focus">
+    <div class="td-sh">${sh("Needs you", "inbox", items.length)}</div>
+    <ul class="fi-list">${items.slice(0, SHOW).map(focusRow).join("")}</ul>
+    ${items.length > SHOW ? `<details class="fi-more"><summary>${items.length - SHOW} more</summary><ul class="fi-list">${items.slice(SHOW).map(focusRow).join("")}</ul></details>` : ""}
+  </section>`;
 }
 
 // The things you said you wanted to get better at, each with one honest number from the record.
@@ -158,10 +206,10 @@ function goalsBox() {
     calibration: c.brier_score != null ? `Brier ${c.brier_score} over ${c.resolved_n} outcome${c.resolved_n === 1 ? "" : "s"}; ${c.tracked_confidence_n} readings with a stated confidence` : `${c.tracked_confidence_n} readings with a stated confidence, none resolved yet`,
     record: `${r.with_reading} of ${r.entries} entries have a reading, ${r.resolved} an outcome, ${r.with_data} data or figures`,
     weighing: reasonedPct != null ? `${reasonedPct}% of what you weighed came with a reason` : "nothing weighed yet",
-    writing: "briefs and slides come from the record above, so a fuller record makes them better",
-    standing: `${T.standing.answerable} of ${T.standing.claims} claims you can answer for; ${T.standing.answered} of ${T.standing.challenges} challenges answered, ${T.standing.from_people} from people`,
+    writing: "briefs and slides come from the record, so a fuller record makes them better",
+    standing: `${T.standing.answerable} of ${T.standing.claims} claims you can answer for; ${T.standing.answered} of ${T.standing.challenges} challenges answered`,
   };
-  return `<div class="goals-row">${goals.map((g) => `<div class="goal"><div class="sub-h" style="margin:0">${esc(GOAL_LABEL[g] || g)}</div><div class="small">${esc(line[g] || "")}</div></div>`).join("")}</div>`;
+  return side("Getting better at", "trending-up", goals.map((g) => `<div class="td-row"><div class="td-row-t">${esc(GOAL_LABEL[g] || g)}</div><div class="small muted">${esc(line[g] || "")}</div></div>`).join(""));
 }
 
 function sourcesTable(src) {
@@ -172,63 +220,58 @@ function sourcesTable(src) {
     <td>${t.weighed ? Math.round(100 * t.reasoned / t.weighed) + "%" : ""}</td><td>${t.weighed ? Math.round(100 * t.moved / t.weighed) + "%" : ""}</td></tr>`).join("")}</table>`;
 }
 
-function card(title, body, foot = "") {
-  return `<section class="td-sec card-like"><h3>${title}</h3>${body}${foot}</section>`;
+function side(title, icon, body, foot = "") {
+  return `<section class="td-side">${sh(title, icon)}${body}${foot}</section>`;
+}
+
+// The secondary sections, only when they have something in them.
+function sideBlocks() {
+  const t = T, j = t.judgment, c = t.calibration, out = [];
+  if (t.in_progress.length) out.push(side("In progress", "loader", t.in_progress.map((x) => `<div class="td-row small">${x.icon ? esc(x.icon) + " " : ""}${esc(x.title)}</div>`).join(""), `<button class="link" data-tool="todo">To-do list</button>`));
+  if (t.bookings.length) out.push(side("Bookings this week", "calendar-check", t.bookings.map((b) => `<div class="td-row"><div class="td-row-t">${esc(b.resource)}</div>
+    <div class="small muted">${new Date(b.start).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} ${hm(b.start)}–${hm(b.end)}${Number(b.buffer_min) ? `, then ${b.buffer_min} min UV or cleaning` : ""}${b.purpose ? `. ${esc(b.purpose)}` : ""}</div></div>`).join("")));
+  if ((t.questions || []).length) out.push(side("Questions you are following", "help-circle", t.questions.map((q) => `<div class="td-row"><div class="td-row-t">${esc(q.text)}</div>${q.why ? `<div class="small muted">${esc(q.why)}</div>` : ""}</div>`).join(""), `<button class="link" data-tool="claims-questions">All questions</button>`));
+  if (j.surprises.length) out.push(side("Surprises", "sparkle", j.surprises.map((x) => `<div class="td-row"><button class="link td-row-t" data-exp="${x.experiment_id}">${esc(x.title)}</button>
+    <div class="small">${esc(x.text)}</div><div class="tiny muted">${esc(x.date)}</div></div>`).join("")
+    + (j.revised_entries ? `<div class="tiny muted" style="margin-top:6px">${j.revised_entries} entr${j.revised_entries === 1 ? "y has" : "ies have"} more than one reading: your view moved.</div>` : "")));
+  if (j.weighed || Object.keys(j.sources || {}).length) out.push(side("How you weigh advice", "scale", sourcesTable(j.sources)
+    + (j.weighed ? `<div class="jbar" style="margin-top:10px">${[["moved_reasoned", "moved, with a reason"], ["not_reasoned", "not moved, with a reason"], ["moved_unreasoned", "moved, no reason"], ["not_unreasoned", "not moved, no reason"], ["unsure", "unsure"]].map(([k, l]) => j[k] ? `<span class="jseg ${k}" style="flex:${j[k]}" title="${l}: ${j[k]}"></span>` : "").join("")}</div>` : "")
+    + (c.brier_score != null ? `<div class="tiny muted" style="margin-top:6px">Calibration: Brier ${c.brier_score} over ${c.resolved_n} outcome${c.resolved_n === 1 ? "" : "s"}.</div>` : "")));
+  const g = goalsBox();
+  if (g) out.push(g);
+  return out;
+}
+
+// One quiet line for every area with nothing in it, instead of a card each.
+function allClear() {
+  const t = T, j = t.judgment, quiet = [];
+  if (!t.waiting.length) quiet.push("no readings waiting on an outcome");
+  if (!t.standing.owed.length) quiet.push("no challenges to answer");
+  if (!t.low_reagents.length && !t.short_lines.length) quiet.push("stock and vials above their marks");
+  if (!t.due.length && !t.in_progress.length) quiet.push("nothing due on the to-do list");
+  if (!t.bookings.length) quiet.push("no bookings this week");
+  if (!j.surprises.length) quiet.push("no surprises noted");
+  if (!quiet.length) return "";
+  const s = quiet.join(", ");
+  return `<p class="td-clear">${ico("check")}<span>All clear: ${esc(s)}.</span></p>`;
 }
 
 function draw() {
-  const t = T;
-  const j = t.judgment, c = t.calibration;
+  const date = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  const sides = sideBlocks();
   ROOT.innerHTML = `<div class="td-wrap today">
-    <h2 class="td-h">Today</h2>
-    ${purposeBox()}
-    ${goalsBox()}
+    <header class="td-top">
+      <div class="td-date">${esc(date)}</div>
+      <h2 class="td-h">Today</h2>
+      ${purposeLine()}
+    </header>
+    ${focusBlock()}
     ${dayStrip()}
-    <div class="today-grid">
-      ${card("Next experiments you wrote", t.next.length ? t.next.map((n) => `<div class="tl">
-        <button class="link tl-t" data-exp="${n.experiment_id}">${esc(n.title)}</button>
-        <div class="small">${esc(n.step)}</div><div class="tiny muted">from your reading on ${esc(n.since)}</div></div>`).join("")
-        : `<p class="small muted">When a reading names a next experiment, it waits here until you start it.</p>`)}
-      ${card("In progress", t.in_progress.length || t.due.length ? `${t.in_progress.map((x) => `<div class="tl small">${x.icon ? esc(x.icon) + " " : ""}${esc(x.title)}</div>`).join("")}
-        ${t.due.length ? `<div class="sub-h">Due this week</div>${t.due.map((x) => `<div class="tl small">${esc(x.title)} <span class="tiny muted">${esc(x.due)}</span></div>`).join("")}` : ""}`
-        : `<p class="small muted">Nothing marked in progress on the to-do list.</p>`)}
-      ${card("Waiting on how it turned out", t.waiting.length ? t.waiting.map((w) => `<div class="tl">
-        <button class="link tl-t" data-exp="${w.experiment_id}">${esc(w.title)}</button>
-        <div class="tiny muted">reading from ${esc(w.since)}${w.confidence != null ? `, you said ${w.confidence}/100` : ""}</div></div>`).join("")
-        : `<p class="small muted">No open readings older than three days.</p>`)}
-      ${card("Running low", t.low_reagents.length || t.short_lines.length ? `${t.low_reagents.map((r) => `<div class="tl small"><strong>${esc(r.name)}</strong> ${r.status === "out" ? "is out" : `${r.amount_left}${esc(r.unit || "")} left`}</div>`).join("")}
-        ${t.short_lines.map((l) => `<div class="tl small"><strong>${esc(l.name)}</strong> ${l.vials_left} vial${l.vials_left === 1 ? "" : "s"}, below ${l.min_vials}
-          <button class="link" data-alert="${l.id}">draft a note to the lab manager</button></div>`).join("")}
-        <div class="err tiny" id="alert-err"></div>` : `<p class="small muted">Stock and vials are above their marks.</p>`)}
-      ${card("Lab admin", t.trainings.length || t.rota.length || t.approvals.length || t.checklists.length ? `
-        ${t.checklists.map((k) => `<div class="tl small">${k.done_today ? "&#10003;" : "&#9675;"} ${esc(k.name)}${k.done_today ? " done today" : ""}</div>`).join("")}
-        ${t.trainings.map((x) => `<div class="tl small">${esc(x.name)} <span class="tiny muted">${x.status === "done" ? `expires ${esc(x.expires)}` : esc(x.status || "to do")}</span></div>`).join("")}
-        ${t.rota.map((x) => `<div class="tl small">${esc(x.task)} <span class="tiny muted">${esc(x.who || "")} ${esc(x.due)}</span></div>`).join("")}
-        ${t.approvals.map((x) => `<div class="tl small">Approval: ${esc(x.what)} <span class="tiny muted">${esc(x.status || "pending")}</span></div>`).join("")}`
-        : `<p class="small muted">Inductions, sign-offs, rotas and approvals show up here once you add them under Lab.</p>`,
-        `<button class="ghost sm" data-tool="lab" style="margin-top:10px">Open Lab</button>`)}
-      ${card("Bookings this week", t.bookings.length ? t.bookings.map((b) => `<div class="tl small"><strong>${esc(b.resource)}</strong>
-        ${new Date(b.start).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} ${hm(b.start)}–${hm(b.end)}${Number(b.buffer_min) ? `, then ${b.buffer_min} min UV or cleaning` : ""}${b.purpose ? `<div class="tiny muted">${esc(b.purpose)}</div>` : ""}</div>`).join("")
-        : `<p class="small muted">No hoods, rooms or instruments booked.</p>`, `<button class="ghost sm" data-tool="lab-bookings" style="margin-top:10px">Book something</button>`)}
-      ${card("Owed answers", t.standing.owed.length ? t.standing.owed.slice(0, 6).map((o) => `<div class="tl">
-        ${o.experiment_id ? `<button class="link tl-t" data-exp="${o.experiment_id}">${esc(o.claim)}</button>` : `<strong>${esc(o.claim)}</strong>`}
-        <div class="small">${esc(o.text.split("\n")[0])}</div><div class="tiny muted">challenged by ${esc(o.by)}, ${esc(o.date)}</div></div>`).join("")
-        : t.standing.claims ? `<p class="small muted">Every challenge to your claims has an answer. ${t.standing.answerable} of ${t.standing.claims} you can answer for: linked to what they rest on and in your own words.</p>`
-        : `<p class="small muted">Add the claims you would stand behind on any entry. Challenges to them, from you, colleagues or the agent, wait here until you answer.</p>`,
-        `<button class="ghost sm" data-tool="claims" style="margin-top:10px">Open Claims</button>`)}
-      ${(t.questions || []).length ? card("Questions you are following", t.questions.map((q) => `<div class="tl small"><strong>${esc(q.text)}</strong>${q.why ? `<div class="tiny muted">${esc(q.why)}</div>` : ""}</div>`).join(""), `<button class="ghost sm" data-tool="claims-questions" style="margin-top:10px">Questions</button>`) : ""}
-      ${card("Surprises", j.surprises.length ? j.surprises.map((x) => `<div class="tl"><button class="link tl-t" data-exp="${x.experiment_id}">${esc(x.title)}</button>
-        <div class="small">${esc(x.text)}</div><div class="tiny muted">${esc(x.date)}</div></div>`).join("")
-        + `<div class="tiny muted" style="margin-top:6px">${j.revised_entries ? `${j.revised_entries} entr${j.revised_entries === 1 ? "y has" : "ies have"} more than one reading: your view moved.` : ""}</div>`
-        : `<p class="small muted">When a run goes against what you expected, note it in your reading. Those are the runs that teach the most.</p>`)}
-      ${card("How you weigh advice", j.weighed || Object.keys(j.sources || {}).length ? `${sourcesTable(j.sources)}`
-        + (j.weighed ? `<div class="jbar" style="margin-top:10px">${[["moved_reasoned", "moved, with a reason"], ["not_reasoned", "not moved, with a reason"], ["moved_unreasoned", "moved, no reason"], ["not_unreasoned", "not moved, no reason"], ["unsure", "unsure"]].map(([k, l]) => j[k] ? `<span class="jseg ${k}" style="flex:${j[k]}" title="${l}: ${j[k]}"></span>` : "").join("")}</div>` : "")
-        + `<div class="tiny muted" style="margin-top:6px">Neither taking advice nor refusing it shows judgment by itself. The reasons do, whoever the advice came from.</div>`
-        + (c.brier_score != null ? `<div class="tiny muted" style="margin-top:6px">Calibration: Brier ${c.brier_score} over ${c.resolved_n} outcome${c.resolved_n === 1 ? "" : "s"}.</div>` : "")
-        : `<p class="small muted">Log advice on an entry, from anyone, and weigh it. This shows whether your reasons hold up evenly across sources.</p>`)}
-    </div>
+    ${sides.length ? `<div class="td-sides">${sides.join("")}</div>` : ""}
+    ${allClear()}
   </div>`;
   wire();
+  window.BenchShell?.paintIcons(ROOT);
 }
 
 function wire() {

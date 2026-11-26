@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Benchcraft</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="benchcraft.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script src="shell.js"></script>
+<link rel="icon" href="logo-mark.png">
+</head>
+<body>
+<!-- The sidebar holds where you are and what you can open; the workspace holds the entry;
+     the panel holds what the entry draws on. See DESIGN.md. -->
+<div class="app">
+  <aside class="sidebar" aria-label="Navigation">
+    <div class="sb-head">
+      <div class="sb-brand"><img src="logo-mark.png" alt=""><span>Benchcraft</span></div>
+      <button class="icon" id="btn-collapse" title="Hide sidebar  [" aria-label="Hide sidebar"><i data-lucide="panel-left"></i></button>
+    </div>
+    <div class="sb-search-wrap">
+      <button class="nav-item nav-search" id="btn-search"><i data-lucide="search"></i><span class="nav-text">Search</span><kbd data-mod>&#8984;</kbd><kbd>K</kbd></button>
+    </div>
+
+    <div class="sb-scroll">
+      <nav class="sb-section" aria-label="Pages" style="margin-top:4px">
+        <button class="nav-item" id="pg-today"><i data-lucide="sun"></i><span class="nav-text">Today</span></button>
+        <button class="nav-item on" id="pg-notebook" aria-current="page"><i data-lucide="book-open"></i><span class="nav-text">Notebook</span></button>
+        <button class="nav-item" id="btn-todo"><i data-lucide="list-todo"></i><span class="nav-text">To-do</span></button>
+      </nav>
+
+      <nav class="sb-section" aria-label="Tools">
+        <div class="sb-label">Tools</div>
+        <button class="nav-item" id="btn-calc" data-opens-page><i data-lucide="calculator"></i><span class="nav-text">Calculator</span></button>
+        <button class="nav-item" id="btn-bench" data-opens-page><i data-lucide="test-tubes"></i><span class="nav-text">Bench</span></button>
+        <button class="nav-item" id="btn-freezer" data-opens-page><i data-lucide="snowflake"></i><span class="nav-text">Freezer</span></button>
+        <button class="nav-item" id="btn-lab" data-opens-page><i data-lucide="microscope"></i><span class="nav-text">Lab</span></button>
+        <button class="nav-item" id="btn-claims" data-opens-page><i data-lucide="shield-check"></i><span class="nav-text">Claims</span></button>
+        <button class="nav-item" id="btn-pen"><i data-lucide="pen-line"></i><span class="nav-text">Pen</span></button>
+        <button class="nav-item" id="btn-brief" data-opens-page><i data-lucide="file-text"></i><span class="nav-text">Brief</span></button>
+        <button class="nav-item" id="btn-week" data-opens-page><i data-lucide="calendar-range"></i><span class="nav-text">Week</span></button>
+        <button class="nav-item" id="btn-slides" data-opens-page><i data-lucide="presentation"></i><span class="nav-text">Slides</span></button>
+        <button class="nav-item" id="btn-graph" data-opens-page><i data-lucide="git-fork"></i><span class="nav-text">Graph</span></button>
+      </nav>
+
+      <div class="sb-section">
+        <div class="pane left showing">
+          <div class="pane-head">
+            <h3>Research log</h3>
+            <div class="row">
+              <button class="icon" id="btn-folder" title="New folder" aria-label="New folder"><i data-lucide="folder-plus"></i></button>
+              <button class="icon" id="btn-new" title="New entry  C" aria-label="New entry"><i data-lucide="plus"></i></button>
+            </div>
+          </div>
+          <div id="log"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sb-foot">
+      <button class="nav-item" id="btn-settings" data-opens-page><i data-lucide="settings"></i><span class="nav-text">Settings</span></button>
+      <button class="nav-item" id="btn-ai" aria-pressed="false"><i data-lucide="sparkles"></i><span class="nav-text">Agentic help</span><span class="switch" aria-hidden="true"></span></button>
+      <div class="sb-status"><span class="chainmark" id="chain"></span><span id="where"></span></div>
+    </div>
+    <div class="sb-resize" aria-hidden="true" title="Drag to resize, double-click to reset"></div>
+  </aside>
+  <div class="sb-scrim"></div>
+
+  <main class="workspace">
+    <header class="topbar">
+      <button class="icon" id="btn-menu" title="Show sidebar  [" aria-label="Show sidebar"><i data-lucide="panel-left"></i></button>
+      <div class="crumbs">
+        <span class="crumb" id="crumb-page">Notebook</span>
+        <span class="sep">/</span>
+        <span class="now-title crumb cur" id="now-title"></span>
+        <span class="sep sep-tool">/</span>
+        <span class="crumb cur" id="crumb-tool"></span>
+      </div>
+      <div class="stages" id="stages"></div>
+      <div class="tools">
+        <button class="icon" id="btn-close-page" title="Close  Esc" aria-label="Close this page"><i data-lucide="x"></i></button>
+        <button class="icon" id="btn-panel" title="Side panel  ]" aria-label="Side panel" aria-pressed="true"><i data-lucide="panel-right"></i></button>
+      </div>
+    </header>
+
+    <div class="panebar" id="panebar">
+      <div class="tab on" data-pane="center">Entry</div>
+      <div class="tab" data-pane="right">Panel</div>
+    </div>
+
+    <div id="todoview" hidden></div>
+
+    <!-- Tools open here, as pages in the workspace (shell.js). -->
+    <dialog id="modal" class="tool-page" aria-labelledby="crumb-tool"><div id="modal-body"></div>
+      <div class="overlay-foot"><button class="ghost" data-close>Close</button></div>
+    </dialog>
+
+    <div class="wrap">
+      <div class="pane center showing" id="main"></div>
+      <div class="pane right showing">
+        <div class="tabs">
+          <div class="tab on" data-tab="ref">Reference</div>
+          <div class="tab" data-tab="voice">Voice</div>
+          <div class="tab" data-tab="papers">Papers</div>
+          <div class="tab" data-tab="data">Data</div>
+          <div class="tab" data-tab="conn">Tools</div>
+        </div>
+        <div id="rail"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="selpop"><span data-act="define">Define</span><span data-act="mark">Highlight</span></div>
+
+
+<dialog id="askdlg">
+  <label for="ask-a" id="ask-q" style="margin-top:0"></label>
+  <textarea id="ask-a" rows="3"></textarea>
+  <div class="row" style="margin-top:12px;justify-content:flex-end">
+    <button class="ghost" id="ask-cancel">Cancel</button><button id="ask-ok">Save</button>
+  </div>
+</dialog>
+
+<script type="module" src="ui.js"></script>
+</body>
+</html>

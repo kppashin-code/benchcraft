@@ -20,7 +20,8 @@ mechanical notes for running benchcraft. not authored prose.
 | `benchcraft/transcribe.py` | local whisper, audio stays on the machine |
 | `benchcraft/connectors.py` | tools you register yourself |
 | `benchcraft/app.py` | http api |
-| `benchcraft/static/` | frontend, no build step |
+| `benchcraft/web.py` | what the web app needs from the server: records, files, the model |
+| `web/` | the web app, no build step; its logic runs in the browser |
 | `seed.py` | worked case and starter glossary |
 | `benchcraft.db` | your record, gitignored |
 | `audio/` | uploaded voice memos, gitignored |

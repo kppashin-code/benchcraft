@@ -8,14 +8,21 @@ This repo is for the public and researchers, also myself down the line.
 
 ## Running it
 
+Benchcraft is one website: the page in `web/`, served by `benchcraft/app.py`.
+
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...
 ./run.sh
 ```
 
-```bash
-./.venv/bin/python seed.py
-```
+Then open http://localhost:8000. Your notebook is kept in `benchcraft-web.db` and
+`data/web-assets/`. To try it with sample data, choose the example project on the welcome page.
+
+The AI uses the Claude plan signed in on this computer (`claude auth login`). To use an API
+key instead, paste it under Settings, AI in the app, or start the server with
+`ANTHROPIC_API_KEY` set. Optional settings: `BENCHCRAFT_BACKEND` (`claude-code` or `api`),
+`BENCHCRAFT_MODEL`, `BENCHCRAFT_CLI_MODEL`, `BENCHCRAFT_CLI_TIMEOUT`.
+
+Plans for sign-in, a hosted database and hosting are in `planning/`.
 
 ```bash
 brew install ffmpeg

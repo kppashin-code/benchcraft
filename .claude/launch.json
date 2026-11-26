@@ -1,0 +1,16 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "benchcraft",
+      "runtimeExecutable": "./.venv/bin/uvicorn",
+      "runtimeArgs": [
+        "benchcraft.app:app",
+        "--reload",
+        "--port",
+        "8000"
+      ],
+      "port": 8000
+    }
+  ]
+}
