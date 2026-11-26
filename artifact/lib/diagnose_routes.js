@@ -1,7 +1,8 @@
 // "It worked last time. What changed?" The run sheet, the outcome, suspects (yours first, the
 // agent's blind to yours), the cause once you know it, and the record of who called it.
-import { runDiff, pickReference, trackRecord, astraYaml, sheetCompleteness, plateLint, FORMATS, diffLine } from "./runlogic.js";
+import { runDiff, pickReference, trackRecord, astraFiles, sheetCompleteness, plateLint, FORMATS, diffLine } from "./runlogic.js";
 import { judgment } from "./cycle.js";
+import { agentLabel } from "./platform.js";
 
 const STATUSES = ["worked", "partly", "failed", ""];
 const str = (v, n = 2000) => String(v ?? "").trim().slice(0, n);
@@ -140,7 +141,7 @@ export function register(h) {
     let rank = 0;
     for (const s of out.suspects.slice(0, 5)) {
       rank += 1;
-      await insChained("suspect", { experiment_id: e.id, by: "agent", batch, rank, text: str(s.label, 200), why: str(s.why, 600), rests_on: str(s.rests_on, 400), check: str(s.check, 400), cost: str(s.cost, 20), model: "claude.ai, complex tier", created_at: now() });
+      await insChained("suspect", { experiment_id: e.id, by: "agent", batch, rank, text: str(s.label, 200), why: str(s.why, 600), rests_on: str(s.rests_on, 400), check: str(s.check, 400), cost: str(s.cost, 20), model: agentLabel(), created_at: now() });
     }
     await upd(get("experiment", e.id), { agent_silent_on: out.record_is_silent_on.slice(0, 6).map((x) => str(x, 300)) });
     return exp(id);
@@ -169,10 +170,11 @@ export function register(h) {
     const folder = q.get("folder") ? get("folder", q.get("folder")) : null;
     const runs = runsOf(pid).filter((r) => !folder || r.folder_id === folder.id).sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
     if (!runs.length) fail("No runs to export.");
-    const label = folder ? `${p.name}: ${folder.name}` : p.name;
+    const name = folder ? `${p.name}: ${folder.name}` : p.name;
+    const stem = (folder ? folder.name : p.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "benchcraft";
     return {
-      filename: "astra.yaml",
-      yaml: astraYaml({ label, description: `Exported from Benchcraft. Each universe is one run; each decision is a run sheet variable. ${p.description || ""}`.trim(), runs }),
+      filename: `${stem}-astra.zip`, folder: `${stem}-astra`,
+      files: astraFiles({ name, description: `Exported from Benchcraft. Each universe is one run; each decision is a run sheet variable; each finding is a cause found when a run failed. ${p.description || ""}`.trim(), runs }),
       runs: runs.length,
     };
   });

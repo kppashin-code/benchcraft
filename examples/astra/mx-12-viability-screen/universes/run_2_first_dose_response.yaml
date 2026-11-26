@@ -1,0 +1,10 @@
+id: run_2_first_dose_response
+description: "Run 2, first dose response, run 2026-07-03"
+decisions:
+  cell_line: hek293
+  passage: p14
+  plate: plate_96_well_clear_bottom
+  compound: mx_12_8_point_series_0_1_to_10_um
+  incubation: incubation_48_h
+  readout: celltiter_glo_luminescence_n_3_wells_per_dose
+  layout: doses_in_columns_ascending_left_to_right

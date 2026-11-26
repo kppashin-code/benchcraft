@@ -1,0 +1,10 @@
+id: run_3_randomised_layout
+description: "Run 3, randomised layout, run 2026-07-29"
+decisions:
+  cell_line: hek293
+  passage: p16
+  plate: plate_96_well_clear_bottom
+  compound: mx_12_8_point_series_0_1_to_10_um
+  incubation: incubation_48_h
+  readout: celltiter_glo_luminescence_n_4_wells_per_dose
+  layout: doses_randomised_across_the_plate_outer_columns_

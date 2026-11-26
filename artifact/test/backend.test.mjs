@@ -38,7 +38,7 @@ test("the old routes work end to end against local storage", async () => {
   const out = await api(`/experiments/${e.id}/commitments`, "POST", { observed: "18% low", interpretation: "evaporation", confidence: 70 });
   assert.equal(out.experiment.commitments.length, 1);
   await assert.rejects(api(`/experiments/${e.id}/mode`, "PUT", { mode: "notebook" }), /locked commitment/);
-  await assert.rejects(api(`/commitments/${out.commitment_id}/challenge`, "POST"), /needs Claude/);
+  await assert.rejects(api(`/commitments/${out.commitment_id}/challenge`, "POST"), /No agent is connected/);
   x = await api(`/commitments/${out.commitment_id}/resolution`, "POST", { verdict: "held", notes: "" });
   assert.equal(x.commitments[0].resolution.verdict, "held");
   const cal = await api(`/projects/${p.id}/calibration`);
@@ -113,7 +113,7 @@ test("ai help is off until switched on, and an early challenge needs claude, not
   const e = await B.api(`/projects/${p.id}/experiments`, "POST", { title: "Rosettes", mode: "notebook" });
   await assert.rejects(B.api(`/experiments/${e.id}/challenge`, "POST"), /note or two/);
   await B.api(`/experiments/${e.id}/notes`, "POST", { body: "rosettes looked smaller" });
-  await assert.rejects(B.api(`/experiments/${e.id}/challenge`, "POST"), /needs Claude/);
+  await assert.rejects(B.api(`/experiments/${e.id}/challenge`, "POST"), /No agent is connected/);
   assert.deepEqual((await B.api(`/experiments/${e.id}`)).early_challenges, []);
 });
 

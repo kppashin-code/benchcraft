@@ -78,7 +78,7 @@ test("what changed, suspects first, the cause, and who called it", async () => {
   b = await api(`/experiments/${b.id}/suspects`, "POST", { text: "matrigel lot B4 is softer", check: "re-plate with lot A1" });
   b = await api(`/experiments/${b.id}/suspects`, "POST", { text: L.diffLine(d.rows.find((r) => r.key === "passage")), from_diff: true });
   assert.equal(b.suspects.length, 2);
-  await assert.rejects(api(`/experiments/${b.id}/agent_suspects`, "POST"), /needs Claude/);
+  await assert.rejects(api(`/experiments/${b.id}/agent_suspects`, "POST"), /No agent is connected/);
 
   b = await api(`/experiments/${b.id}/cause`, "POST", { suspect_ids: [b.suspects[0].id], how: "re-plated with A1 and they formed" });
   assert.match(b.cause.text, /matrigel lot B4/);
@@ -91,12 +91,18 @@ test("what changed, suspects first, the cause, and who called it", async () => {
   assert.equal(t.nobody, 0);
   assert.equal(await B.chainCheck(), null);
 
+  // ASTRA as the astra CLI 0.2 validates it: astra.yaml, one universe file per run, the run table.
   const ax = await api(`/projects/${p.id}/astra?folder=${f.id}`);
-  assert.match(ax.yaml, /^spec_version: "0.1.0"/);
-  assert.match(ax.yaml, /\ndecisions:\n {2}cell_line:/);
-  assert.match(ax.yaml, /universes:\n {2}batch_7:/);
-  assert.match(ax.yaml, /passage: p22/);
-  assert.match(ax.yaml, /rationale: "Named in the confirmed cause of Batch 8\."/);
+  const y = ax.files["astra.yaml"];
+  assert.match(y, /^version: "0\.0\.14"\nname: /);
+  assert.match(y, /\ninputs:\n {2}- id: run_record\n {4}type: data\n {4}source: data\/runs\.csv/);
+  assert.match(y, /\ndecisions:\n {2}cell_line:/);
+  assert.match(y, /rationale: "Named in the confirmed cause of Batch 8\."/);
+  assert.match(y, /\nfindings:\n {2}cause_batch_8:\n/);
+  assert.match(y, /artifact: run_readout/);
+  assert.match(ax.files["universes/batch_8.yaml"], /^id: batch_8\n[\s\S]*passage: p22/);
+  assert.match(ax.files["universes/batch_7.yaml"], /operator: not_recorded/);
+  assert.equal(ax.files["data/runs.csv"].trim().split("\n").length, 3);
 });
 
 test("a suspect named after the agent's list does not count as yours", () => {

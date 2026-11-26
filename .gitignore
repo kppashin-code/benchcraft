@@ -6,3 +6,4 @@ benchcraft.db
 audio/
 papers/
 data/
+!examples/astra/*/data/

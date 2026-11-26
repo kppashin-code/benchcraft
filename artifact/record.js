@@ -65,10 +65,10 @@ export async function showRecord(root, pid, { openEntry, ai }) {
       <ul class="tr-blind">${t.blind_spots.map((c) => `<li><strong>${esc(c.cause)}</strong> <span class="tiny muted">${esc(c.title)}, ${esc(c.date)}</span></li>`).join("")}</ul></section>` : ""}
 
     <section class="tr-sec"><h2 class="tr-h">Take it with you</h2>
-      <p class="small muted" style="margin-top:-4px">Your runs as an ASTRA analysis file (Lightcone's schema for transparent research analysis): each run sheet variable a decision, each run a universe. Reads alongside computational work, and is structured enough for a robot or a lab system to use.</p>
+      <p class="small muted" style="margin-top:-4px">Your runs as an ASTRA analysis, the schema Lightcone Research uses for transparent research: each run sheet variable a decision, each run a universe file, each cause you found a finding, and the run table as its input. It passes the astra validator, reads alongside computational work, and is structured enough for a robot or a lab system to use.</p>
       <div class="row" style="flex-wrap:wrap;gap:8px">
         <select id="tr-series" style="width:auto;min-width:220px"><option value="">the whole project</option>${folders.map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}</select>
-        <button class="ghost sm" id="tr-astra">Download astra.yaml</button>
+        <button class="ghost sm" id="tr-astra">Download for ASTRA (.zip)</button>
         <button class="ghost sm" id="tr-lib">Download the failure library (JSON)</button>
         <span class="tiny muted" id="tr-msg"></span>
       </div>
@@ -81,7 +81,7 @@ export async function showRecord(root, pid, { openEntry, ai }) {
     try {
       const f = root.querySelector("#tr-series").value;
       const out = await B.api(`/projects/${pid}/astra${f ? `?folder=${f}` : ""}`);
-      await B.saveText(out.filename, out.yaml, "application/yaml");
+      await B.saveAstra(out);
       msg(`${out.runs} run${out.runs === 1 ? "" : "s"} exported`);
     } catch (e) { msg(e.message); }
   };

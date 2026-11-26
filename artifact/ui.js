@@ -1,3 +1,4 @@
+import * as PF from "./lib/platform.js";
 import * as B from "./lib/backend.js";
 import * as Dfiles from "./lib/datafiles.js";
 import { showTodos } from "./todo.js";
@@ -370,7 +371,7 @@ function paintTopActs() {
   $("#top-acts").innerHTML = PAGE === "notebook" && EXP ? `
     <button class="tb" id="btn-history" title="Everything that happened to this entry">${TI(`<circle cx="8" cy="8" r="5.6"/><path d="M8 4.8V8l2 1.3"/>`)}<span>History</span></button>
     <button class="tb" id="btn-share" title="Save this entry to Google Drive as a document to share">${TI(`<path d="M8 10V2.5M5 5.2L8 2.3l3 2.9"/><path d="M3 9v3.6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9"/>`)}<span>Share</span></button>
-    <button class="tb" id="btn-astra" title="Export ${folder ? "this series" : "the project"} as an ASTRA analysis file">${TI(`<path d="M4 2h5.2L12.5 5.3V14H4z"/><path d="M9 2v3.4h3.5M6 9h4M6 11.4h2.6"/>`)}<span>astra.yaml</span></button>` : "";
+    <button class="tb" id="btn-astra" title="Export ${folder ? "this series" : "the project"} for ASTRA: astra.yaml, one universe per run, and the run table">${TI(`<path d="M4 2h5.2L12.5 5.3V14H4z"/><path d="M9 2v3.4h3.5M6 9h4M6 11.4h2.6"/>`)}<span>ASTRA</span></button>` : "";
 }
 
 function render() {
@@ -2680,14 +2681,13 @@ document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (!modal.open) openSearch(); }
 });
 
-// A series of runs, or the whole project, as an ASTRA analysis file: each run sheet variable a
-// decision, each run a universe. Readable by Lightcone's astra tools alongside computational work.
+// A series of runs, or the whole project, as an ASTRA analysis: each run sheet variable a decision,
+// each run a universe file, each cause found a finding. Passes Lightcone's astra validator.
 async function exportAstra(folderId) {
   try {
-    const out = await api(`/projects/${PROJECT.id}/astra${folderId ? `?folder=${folderId}` : ""}`);
-    await B.saveText(out.filename, out.yaml, "application/yaml");
+    await B.saveAstra(await api(`/projects/${PROJECT.id}/astra${folderId ? `?folder=${folderId}` : ""}`));
   } catch (e) {
-    $("#modal-body").innerHTML = `<h2>astra.yaml</h2><div class="err">${esc(e.message)}</div>`;
+    $("#modal-body").innerHTML = `<h2>ASTRA export</h2><div class="err">${esc(e.message)}</div>`;
     modal.showModal();
   }
 }
@@ -2749,10 +2749,11 @@ function paintAi() {
   const b = $("#btn-ai");
   b.classList.toggle("ai-on", AI);
   b.setAttribute("aria-pressed", String(AI));
-  b.title = AI ? "The agent is on: second opinions, suspects, definitions and digests. Its words show in violet." : "The agent is off. Everything else works without it.";
+  b.title = AI ? `The agent (${PF.agentLabel()}) is on: second opinions, suspects, definitions and digests. Its words show in violet.` : "The agent is off. Everything else works without it.";
   $("#btn-brief").hidden = !AI;
 }
 $("#btn-ai").onclick = async () => {
+  if (!AI && !PF.agentReady()) { openConnections(); return; }
   AI = !!(await api("/settings", "PUT", { ai: !AI })).ai;
   paintAi();
   if (PAGE !== "notebook") { setPage(PAGE); return; }
@@ -2764,6 +2765,54 @@ document.addEventListener("click", (e) => {
   const c = e.target.closest("[data-close]");
   if (c) c.closest("dialog").close();
 });
+
+// Connections: which agent answers, and what Benchcraft can reach. Keys stay in this browser.
+function openConnections() {
+  const c = PF.agentConfig();
+  const kinds = Object.entries(PF.AGENT_KINDS).filter(([k]) => k !== "claude" || PF.inClaude());
+  const draw = (cfg) => {
+    const k = cfg.kind;
+    $("#modal-body").innerHTML = `<h2>Connections</h2>
+      <p class="small muted">Benchcraft works on its own. An agent is optional, and any of these can be the one that gives second opinions, suspects, definitions and digests. Whichever it is, its name is kept on everything it writes.</p>
+      <div class="cx-sec"><h3>Agent</h3>
+        <div class="cx-row"><label for="cx-kind">Answers from</label>
+          <select id="cx-kind">${kinds.map(([v, l]) => `<option value="${v}" ${v === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+        ${k === "openai" || k === "ollama" ? `<div class="cx-row"><label for="cx-base">Address</label><input id="cx-base" value="${esc(cfg.base || "")}" placeholder="https://…/v1"></div>` : ""}
+        ${k === "anthropic" || k === "openai" || k === "ollama" ? `<div class="cx-row"><label for="cx-model">Model</label><input id="cx-model" value="${esc(cfg.model || "")}" placeholder="model name"></div>` : ""}
+        ${k === "anthropic" || k === "openai" ? `<div class="cx-row"><label for="cx-key">API key</label><input id="cx-key" type="password" autocomplete="off" value="${esc(cfg.key || "")}" placeholder="kept in this browser only"></div>` : ""}
+        ${k === "ollama" ? `<p class="tiny muted" style="margin-top:8px">Runs on this computer; nothing leaves it. If Benchcraft is served from somewhere other than localhost, start Ollama with OLLAMA_ORIGINS set to that address.</p>` : ""}
+        ${k === "claude" ? `<p class="tiny muted" style="margin-top:8px">Uses the Claude account Benchcraft is open in, on that account's own plan.</p>` : ""}
+        ${k === "none" ? `<p class="tiny muted" style="margin-top:8px">The notebook, protocols, claims, freezer and lab pages all work without an agent.</p>` : ""}
+        <div class="row" style="margin-top:12px;gap:10px;flex-wrap:wrap">
+          <button id="cx-save">Save</button>${k !== "none" ? `<button class="ghost" id="cx-test">Test it</button>` : ""}<span class="tiny" id="cx-msg"></span></div>
+      </div>
+      <div class="cx-sec"><h3>Storage</h3>
+        <p class="small">${PF.inClaude() ? "Your Claude account's private storage for this page." : "This browser only. Another browser or computer starts empty."}</p></div>
+      <div class="cx-sec"><h3>Google Drive, Gmail, Google Calendar</h3>
+        <p class="small">${PF.inClaude() ? "Through the connectors on your Claude account." : "Available when Benchcraft is open inside Claude, through that account's connectors. A calendar .ics file works anywhere."}</p></div>`;
+    const read = () => ({ kind: $("#cx-kind").value, ...(cfg.kind === $("#cx-kind").value ? { base: $("#cx-base")?.value.trim(), model: $("#cx-model")?.value.trim(), key: $("#cx-key")?.value.trim() } : {}) });
+    $("#cx-kind").onchange = () => { const v = $("#cx-kind").value; draw(v === PF.agentConfig().kind ? PF.agentConfig() : PF.agentDefaults(v)); };
+    $("#cx-save").onclick = async () => {
+      const next = Object.fromEntries(Object.entries(read()).filter(([, v]) => v !== undefined && v !== ""));
+      PF.setAgentConfig(next);
+      const ready = PF.agentReady();
+      if (AI !== ready) AI = !!(await api("/settings", "PUT", { ai: ready })).ai;
+      paintAi();
+      $("#cx-msg").textContent = ready ? `Saved. The agent is ${PF.agentLabel()}.` : next.kind === "none" ? "Saved. No agent." : "Saved, but something is missing above.";
+      if (PAGE !== "notebook") setPage(PAGE); else { if (EXP) render(); renderRail(); }
+    };
+    const t = $("#cx-test");
+    if (t) t.onclick = async () => {
+      PF.setAgentConfig(Object.fromEntries(Object.entries(read()).filter(([, v]) => v !== undefined && v !== "")));
+      $("#cx-msg").className = "tiny"; $("#cx-msg").textContent = "asking…";
+      try { const out = await PF.complete('Reply with this JSON object and nothing else: {"ok": true}'); $("#cx-msg").className = "tiny cx-ok"; $("#cx-msg").textContent = out && out.ok ? `Answered: ${PF.agentLabel()}.` : "It answered, but not with what was asked."; }
+      catch (e) { $("#cx-msg").className = "tiny cx-bad"; $("#cx-msg").textContent = `No answer (${e.code || e.message}).`; }
+    };
+  };
+  draw(c);
+  $("#modal").showModal();
+}
+$("#btn-connections").onclick = openConnections;
 
 // The More menu: everything that is not a page of its own.
 {
