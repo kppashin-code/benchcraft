@@ -5,9 +5,10 @@ import { webcrypto } from "node:crypto";
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const mem = {};
 globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; } };
-globalThis.window = { claude: undefined };
+globalThis.window = {};
 
 const B = await import("../lib/backend.js");
+const { setServicesForTest } = await import("../lib/platform.js");
 const api = B.api;
 
 test("the old routes work end to end against local storage", async () => {
@@ -288,14 +289,13 @@ test("claims keep what they rest on, every challenge and answer, and the agent s
   await assert.rejects(api(`/claim_events/${c.challenges[0].id}/answer`, "POST", { outcome: "stands", reason: "x" }), /already answered/);
 
   const seen = [];
-  const prev = globalThis.window.claude;
   const sample = { json: async (input) => { seen.push(input); return { questions: ["What did the inner wells read?"], weakest_link: "one plate", would_withdraw_if: "a sealed plate shows the same drop", on_earlier: [] }; } };
-  globalThis.window.claude = { use: async (n) => (n === "sample" ? sample : null) };
+  setServicesForTest((n) => (n === "sample" ? sample : null));
   try {
     c = await api(`/claims/${c.id}/agent_challenge`, "POST");
     await api(`/claim_events/${c.challenges[1].id}/answer`, "POST", { outcome: "stands", reason: "inner wells read normal, 1.0 vs 0.82" });
     c = await api(`/claims/${c.id}/agent_challenge`, "POST");
-  } finally { globalThis.window.claude = prev; }
+  } finally { setServicesForTest(null); }
   assert.match(seen[0], /outer wells lost volume overnight/);
   assert.doesNotMatch(seen[0], /oldest first, with what the researcher answered/);
   assert.match(seen[1], /YOUR EARLIER CHALLENGES[\s\S]*inner wells read normal/);
@@ -324,14 +324,13 @@ test("a second opinion is shown what it said last time and how each possibility 
   const ex = (l) => ({ label: l, statement: `${l} did it`, kind: "technical", supports: ["x"], contradicts: ["y"], would_rule_out: "z" });
   const seen = [];
   const sample = { json: async (input) => { seen.push(input); return { explanations: [ex("heat"), ex("drying"), ex("seeding")], confounders: [], missing_controls: [], discriminating_experiment: { description: "d", cost: "hours", reads_out: "r" }, since_last_time: seen.length > 1 ? ["still think heat"] : [] }; } };
-  const prev = globalThis.window.claude;
-  globalThis.window.claude = { use: async (n) => (n === "sample" ? sample : null) };
+  setServicesForTest((n) => (n === "sample" ? sample : null));
   try {
     let x = await api(`/experiments/${e.id}/challenge`, "POST");
     await api(`/challenges/${x.early_challenges[0].id}/weigh`, "POST", { index: 0, stance: "not", reason: "the incubator log was flat all night" });
     x = await api(`/experiments/${e.id}/challenge`, "POST");
     assert.deepEqual(x.early_challenges[1].blind.since_last_time, ["still think heat"]);
-  } finally { globalThis.window.claude = prev; }
+  } finally { setServicesForTest(null); }
   assert.doesNotMatch(seen[0], /oldest first, and how the researcher weighed/);
   assert.match(seen[1], /YOUR EARLIER SECOND OPINIONS[\s\S]*heat did it[\s\S]*not, because the incubator log was flat/);
 });
