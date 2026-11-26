@@ -1,0 +1,414 @@
+/* Benchcraft shell: sidebar, right panel, theme, command palette and keyboard shortcuts.
+   The Benchcraft web app's layout, palette and shortcuts; read DESIGN.md before changing it.
+   Classic script: it defines window.BenchShell, and each page registers its own commands. */
+(function () {
+  "use strict";
+
+  const PREFS = "benchcraft.shell";
+  const NARROW = window.matchMedia("(max-width: 1080px)");
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const MOD = MAC ? "\u2318" : "Ctrl";
+
+  const load = () => { try { return JSON.parse(localStorage.getItem(PREFS) || "{}"); } catch { return {}; } };
+  const prefs = load();
+  const save = () => { try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch { /* storage blocked */ } };
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const app = () => document.querySelector(".app");
+
+  // Lucide icons, by kebab-case name. Empty string if the library did not load.
+  function icon(name) {
+    const L = window.lucide;
+    if (!L || !L.icons || !name) return "";
+    const key = name.replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase());
+    const node = L.icons[key];
+    if (!node) return "";
+    try {
+      const el = L.createElement(node);
+      el.setAttribute("aria-hidden", "true");
+      return el.outerHTML;
+    } catch { return ""; }
+  }
+  function paintIcons(root) {
+    if (window.lucide && window.lucide.createIcons) {
+      try { window.lucide.createIcons({ icons: window.lucide.icons, attrs: { "stroke-width": 1.75, "aria-hidden": "true" }, root: root || document }); } catch { /* ignore */ }
+    }
+  }
+
+  /* ---------------------------------------------------------------- theme */
+  function applyTheme() {
+    const t = prefs.theme;
+    if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+    else document.documentElement.removeAttribute("data-theme");
+  }
+  function setTheme(t) { prefs.theme = t; save(); applyTheme(); }
+  applyTheme();
+
+  /* -------------------------------------------------------------- layout */
+  function isTyping(e) {
+    const t = e.target;
+    return t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+  }
+  // A dialog shown over the page (a confirmation, a short question). Tool pages are dialogs
+  // too, but they open in place in the workspace and do not count.
+  function modalOpen() {
+    return [...document.querySelectorAll("dialog[open]")].some(d => !d.classList.contains("tool-page") || d.dataset.overlay === "1");
+  }
+  function anyDialogOpen() {
+    return modalOpen() || !!document.querySelector(".palette-scrim");
+  }
+  function toggleSidebar(force) {
+    const a = app();
+    if (!a) return;
+    if (NARROW.matches) {
+      a.classList.toggle("sb-open", force);
+      return;
+    }
+    const collapsed = force === undefined ? !a.classList.contains("sb-collapsed") : !force;
+    a.classList.toggle("sb-collapsed", collapsed);
+    prefs.collapsed = collapsed; save();
+  }
+  function togglePanel(force) {
+    const a = app();
+    if (!a) return;
+    const off = force === undefined ? !a.classList.contains("panel-off") : !force;
+    a.classList.toggle("panel-off", off);
+    prefs.panelOff = off; save();
+    const b = document.getElementById("btn-panel");
+    if (b) { b.classList.toggle("on", !off); b.setAttribute("aria-pressed", String(!off)); }
+  }
+  function wireLayout() {
+    const a = app();
+    if (!a) return;
+    if (prefs.width) a.style.setProperty("--sidebar-w", prefs.width + "px");
+    if (prefs.collapsed) a.classList.add("sb-collapsed");
+    togglePanel(!prefs.panelOff);
+
+    const menu = document.getElementById("btn-menu");
+    if (menu) menu.onclick = () => toggleSidebar();
+    const collapse = document.getElementById("btn-collapse");
+    if (collapse) collapse.onclick = () => toggleSidebar(false);
+    const panel = document.getElementById("btn-panel");
+    if (panel) panel.onclick = () => togglePanel();
+    const scrim = document.querySelector(".sb-scrim");
+    if (scrim) scrim.onclick = () => toggleSidebar(false);
+
+    // On a narrow screen the sidebar is a drawer: choosing something in it closes it.
+    const sb = document.querySelector(".sidebar");
+    if (sb) sb.addEventListener("click", (e) => {
+      if (!NARROW.matches) return;
+      const hit = e.target.closest(".log-item, .nav-item");
+      if (hit && !hit.closest("#btn-ai") && !e.target.closest(".trash")) toggleSidebar(false);
+    });
+    NARROW.addEventListener("change", () => a.classList.remove("sb-open"));
+
+    const grip = document.querySelector(".sb-resize");
+    if (grip) {
+      grip.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        grip.setPointerCapture(e.pointerId);
+        grip.classList.add("dragging");
+        const move = (ev) => {
+          const w = Math.max(200, Math.min(360, Math.round(ev.clientX)));
+          a.style.setProperty("--sidebar-w", w + "px");
+          prefs.width = w;
+        };
+        const up = () => {
+          grip.classList.remove("dragging");
+          grip.removeEventListener("pointermove", move);
+          grip.removeEventListener("pointerup", up);
+          save();
+        };
+        grip.addEventListener("pointermove", move);
+        grip.addEventListener("pointerup", up);
+      });
+      grip.addEventListener("dblclick", () => { a.style.removeProperty("--sidebar-w"); delete prefs.width; save(); });
+    }
+    wirePages();
+  }
+
+  /* ---------------------------------------------------------------- pages */
+  // Tools open as pages in the workspace, not as pop-ups. The page is the dialog
+  // `.workspace > dialog.tool-page`: its showModal() is replaced so every tool that writes into
+  // it and calls showModal() gets a page, with a breadcrumb back to where you were, the
+  // sidebar item lit, and Esc to close. showAsDialog() keeps a real overlay for the few
+  // things that are one: a confirmation or a short notice.
+  function pageDialog() { return document.querySelector(".workspace > dialog.tool-page"); }
+  function closePage() { const d = pageDialog(); if (d && d.open && d.dataset.overlay !== "1") d.close(); }
+  function wirePages() {
+    const dlg = pageDialog();
+    const ws = document.querySelector(".workspace");
+    if (!dlg || !ws) return;
+    const crumb = document.getElementById("crumb-tool");
+    const nativeShow = HTMLDialogElement.prototype.show;
+    const nativeModal = HTMLDialogElement.prototype.showModal;
+    let source = null;
+    const light = (n) => {
+      document.querySelectorAll(".nav-item.page-on").forEach(x => { x.classList.remove("page-on"); x.removeAttribute("aria-current"); });
+      if (n) { n.classList.add("page-on"); n.setAttribute("aria-current", "page"); }
+    };
+    const title = () => {
+      if (!crumb) return;
+      const h = dlg.querySelector("h2, h1");
+      crumb.textContent = h ? h.textContent.replace(/\s+/g, " ").trim() : (source ? source.textContent.trim() : "");
+    };
+    new MutationObserver(title).observe(dlg, { childList: true, subtree: true, characterData: true });
+
+    dlg.showModal = function () {
+      if (dlg.open) { title(); return; }
+      delete dlg.dataset.overlay;
+      nativeShow.call(dlg);
+      ws.classList.add("paged");
+      dlg.scrollTop = 0;
+      title(); light(source);
+    };
+    dlg.showAsDialog = function () {
+      if (dlg.open) dlg.close();
+      dlg.dataset.overlay = "1";
+      nativeModal.call(dlg);
+    };
+    dlg.addEventListener("close", () => {
+      delete dlg.dataset.overlay;
+      ws.classList.remove("paged");
+      light(null); source = null;
+    });
+
+    // In the sidebar, a tool marks itself as the page's source; anything else leaves the page.
+    const sb = document.querySelector(".sidebar");
+    if (sb) sb.addEventListener("click", (e) => {
+      const hit = e.target.closest(".nav-item, .log-item, .log-folder");
+      if (!hit || hit.id === "btn-ai" || hit.id === "btn-search") return;
+      if (hit.hasAttribute("data-opens-page")) {
+        source = hit;
+        // Already on a tool page: the next tool replaces it in place, so reset it here.
+        if (dlg.open && dlg.dataset.overlay !== "1") { dlg.classList.remove("wide"); dlg.scrollTop = 0; light(hit); }
+        return;
+      }
+      closePage();
+    }, true);
+    const back = document.getElementById("crumb-page");
+    if (back) back.addEventListener("click", closePage);
+    const x = document.getElementById("btn-close-page");
+    if (x) x.onclick = closePage;
+  }
+
+  /* ------------------------------------------------------------- commands */
+  const commands = [];
+  let searchProvider = null;
+
+  function register(list) {
+    for (const c of list) {
+      const i = commands.findIndex(x => x.id === c.id);
+      if (i >= 0) commands[i] = c; else commands.push(c);
+    }
+  }
+
+  const builtins = () => [
+    { id: "shell.sidebar", title: "Toggle sidebar", group: "View", icon: "panel-left", keys: ["["], key: "[", keepPage: true, run: () => toggleSidebar() },
+    { id: "shell.panel", title: "Toggle side panel", group: "View", icon: "panel-right", keys: ["]"], key: "]", keepPage: true, run: () => togglePanel(),
+      when: () => !NARROW.matches && !document.querySelector(".wrap[hidden]") && !document.querySelector(".workspace.paged") },
+    { id: "shell.theme.light", title: "Light theme", group: "View", icon: "sun", keepPage: true, run: () => setTheme("light"), when: () => prefs.theme !== "light" },
+    { id: "shell.theme.dark", title: "Dark theme", group: "View", icon: "moon", keepPage: true, run: () => setTheme("dark"), when: () => prefs.theme !== "dark" },
+    { id: "shell.theme.system", title: "Match system theme", group: "View", icon: "monitor", keepPage: true, run: () => setTheme(""), when: () => !!prefs.theme },
+    { id: "shell.keys", title: "Keyboard shortcuts", group: "Help", icon: "keyboard", keys: ["?"], key: "?", keepPage: true, run: () => open("?") },
+  ];
+  const all = () => [...commands, ...builtins()].filter(c => !c.when || c.when());
+
+  // Subsequence match with a bonus for word starts; null if it does not match.
+  function score(text, q) {
+    if (!q) return 0;
+    const t = text.toLowerCase();
+    const idx = t.indexOf(q);
+    if (idx === 0) return 1000 - t.length;
+    if (idx > 0) return (/\s/.test(t[idx - 1]) ? 800 : 600) - t.length;
+    let ti = 0, s = 0, prev = -2;
+    for (const ch of q) {
+      ti = t.indexOf(ch, ti);
+      if (ti < 0) return null;
+      s += ti === prev + 1 ? 6 : (ti === 0 || /\s/.test(t[ti - 1])) ? 4 : 1;
+      prev = ti++;
+    }
+    return s;
+  }
+
+  /* -------------------------------------------------------------- palette */
+  let pal = null;
+
+  function close() {
+    if (!pal) return;
+    pal.scrim.remove();
+    const back = pal.returnFocus;
+    pal = null;
+    if (back && back.focus) try { back.focus(); } catch { /* gone */ }
+  }
+
+  function open(initial) {
+    if (pal) { pal.input.focus(); return; }
+    const scrim = document.createElement("div");
+    scrim.className = "palette-scrim";
+    scrim.innerHTML = `<div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <input class="pal-input" type="text" placeholder="Search the notebook or type a command" autocomplete="off" spellcheck="false"
+        role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list">
+      <div class="pal-list" id="pal-list" role="listbox"></div>
+      <div class="pal-foot"><span><kbd>\u2191</kbd><kbd>\u2193</kbd> move</span><span><kbd>\u21b5</kbd> open</span><span><kbd>esc</kbd> close</span></div>
+    </div>`;
+    document.body.appendChild(scrim);
+    const input = scrim.querySelector(".pal-input");
+    const list = scrim.querySelector(".pal-list");
+    pal = { scrim, input, list, items: [], sel: 0, remote: [], seq: 0, returnFocus: document.activeElement };
+
+    scrim.addEventListener("mousedown", (e) => { if (e.target === scrim) close(); });
+    input.addEventListener("input", () => { pal.sel = 0; renderList(); fetchRemote(); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
+      else if (e.key === "Enter") { e.preventDefault(); runSel(); }
+      else if (e.key === "Escape") { e.preventDefault(); close(); }
+      else if (e.key === "Tab") { e.preventDefault(); move(e.shiftKey ? -1 : 1); }
+    });
+    input.value = initial || "";
+    renderList();
+    fetchRemote();
+    input.focus();
+  }
+
+  let remoteTimer = null;
+  function fetchRemote() {
+    clearTimeout(remoteTimer);
+    const q = pal.input.value.trim();
+    if (!searchProvider || q.length < 2 || q === "?") { pal.remote = []; renderList(); return; }
+    const seq = ++pal.seq;
+    remoteTimer = setTimeout(async () => {
+      try {
+        const res = await searchProvider(q);
+        if (!pal || seq !== pal.seq) return;
+        pal.remote = res || [];
+        renderList();
+      } catch { /* search is best effort */ }
+    }, 140);
+  }
+
+  function renderList() {
+    const raw = pal.input.value.trim().toLowerCase();
+    let items;
+    if (raw === "?") {
+      items = all().filter(c => c.keys && c.keys.length)
+        .map(c => ({ ...c, group: "Keyboard shortcuts" }));
+      items.unshift({ id: "k.palette", title: "Open the command palette", group: "Keyboard shortcuts", icon: "command", keys: [MOD, "K"], run: () => {} });
+    } else {
+      items = all()
+        .map(c => ({ c, s: raw ? score(`${c.title} ${c.keywords || ""}`, raw) : 0 }))
+        .filter(x => x.s !== null)
+        .sort((a, b) => raw ? b.s - a.s : 0)
+        .map(x => x.c);
+      if (raw) items = items.slice(0, 8);
+      items = items.concat(pal.remote.map(r => ({ ...r, group: r.group || "In the notebook" })));
+    }
+    // Keep groups together in the order they first appear.
+    const order = [];
+    for (const it of items) if (!order.includes(it.group)) order.push(it.group);
+    items = order.flatMap(g => items.filter(i => i.group === g));
+    pal.items = items;
+    if (pal.sel >= items.length) pal.sel = Math.max(0, items.length - 1);
+
+    if (!items.length) {
+      pal.list.innerHTML = `<div class="pal-empty">${raw.length >= 2 && searchProvider ? "Nothing matches." : "No commands match."}</div>`;
+      return;
+    }
+    let html = "", g = null;
+    items.forEach((it, i) => {
+      if (it.group !== g) { g = it.group; html += `<div class="pal-group">${esc(g)}</div>`; }
+      const keys = (it.keys || []).map(k => `<kbd>${esc(k)}</kbd>`).join("");
+      html += `<div class="pal-item${i === pal.sel ? " sel" : ""}" role="option" id="pal-${i}" data-i="${i}" aria-selected="${i === pal.sel}">
+        ${icon(it.icon || "corner-down-right")}<span class="pal-t">${esc(it.title)}</span>
+        <span class="pal-sub">${esc(it.sub || "")}</span>${keys ? `<span class="pal-keys">${keys}</span>` : ""}</div>`;
+    });
+    pal.list.innerHTML = html;
+    pal.input.setAttribute("aria-activedescendant", `pal-${pal.sel}`);
+    pal.list.querySelectorAll(".pal-item").forEach(el => {
+      el.addEventListener("mousemove", () => { if (pal.sel !== +el.dataset.i) { pal.sel = +el.dataset.i; highlight(); } });
+      el.addEventListener("click", () => { pal.sel = +el.dataset.i; runSel(); });
+    });
+  }
+  function highlight() {
+    pal.list.querySelectorAll(".pal-item").forEach(el => {
+      const on = +el.dataset.i === pal.sel;
+      el.classList.toggle("sel", on);
+      el.setAttribute("aria-selected", String(on));
+      if (on) el.scrollIntoView({ block: "nearest" });
+    });
+    pal.input.setAttribute("aria-activedescendant", `pal-${pal.sel}`);
+  }
+  function move(d) {
+    if (!pal.items.length) return;
+    pal.sel = (pal.sel + d + pal.items.length) % pal.items.length;
+    highlight();
+  }
+  function runSel() {
+    const it = pal.items[pal.sel];
+    if (!it) return;
+    if (it.id === "shell.keys") { pal.input.value = "?"; pal.sel = 0; renderList(); return; }
+    close();
+    try { const r = it.run && runCmd(it); if (r && r.catch) r.catch(err => console.error(err)); }
+    catch (err) { console.error(err); }
+  }
+
+  // A command that goes somewhere else leaves the open tool page first; view commands
+  // (theme, sidebar) and tools themselves say keepPage.
+  function runCmd(c) { if (!c.keepPage) closePage(); return c.run(); }
+
+  /* ------------------------------------------------------------ shortcuts */
+  let pending = null, pendingTimer = null;
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "k") {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (pal) close(); else if (!modalOpen()) open();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === "\\") { e.preventDefault(); toggleSidebar(); return; }
+    if (e.key === "Escape" && !pal && !modalOpen()) {
+      const d = pageDialog();
+      if (d && d.open) {
+        e.preventDefault();
+        if (isTyping(e)) e.target.blur(); else closePage();
+        return;
+      }
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e) || anyDialogOpen()) return;
+
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const list = all();
+    if (pending) {
+      const hit = list.find(c => c.seq === pending + k);
+      pending = null; clearTimeout(pendingTimer);
+      if (hit) { e.preventDefault(); runCmd(hit); }
+      return;
+    }
+    if (list.some(c => c.seq && c.seq[0] === k)) {
+      pending = k;
+      pendingTimer = setTimeout(() => { pending = null; }, 900);
+      e.preventDefault();
+      return;
+    }
+    const hit = list.find(c => c.key === e.key || c.key === k);
+    if (hit) { e.preventDefault(); runCmd(hit); }
+  }, true);
+
+  /* ----------------------------------------------------------------- init */
+  function init(opts) {
+    opts = opts || {};
+    if (opts.commands) register(opts.commands);
+    if (opts.search) searchProvider = opts.search;
+    wireLayout();
+    const sb = document.getElementById("btn-search");
+    if (sb) sb.onclick = () => open();
+    document.querySelectorAll("[data-mod]").forEach(el => { el.textContent = MOD; });
+    paintIcons();
+  }
+
+  window.BenchShell = {
+    init, register, open, close, icon, paintIcons, setTheme, theme: () => prefs.theme || "",
+    toggleSidebar, togglePanel, MOD, isNarrow: () => NARROW.matches,
+    setSearch: (fn) => { searchProvider = fn; },
+  };
+})();

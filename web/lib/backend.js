@@ -1,5 +1,6 @@
 // The routes from benchcraft/app.py, answered inside the page against the researcher's own storage.
 import { openStore } from "./store.js";
+import * as platform from "./platform.js";
 import { seal, verify, ledgerOf } from "./chain.js";
 import { bundle, stage, experimentText, folderHistory, calibration, graph, judgment, byKind, claimsOf, claimView, standing } from "./cycle.js";
 import * as P from "./prompts.js";
@@ -67,7 +68,8 @@ export function init() {
 // ---------- model calls, on the viewer's own Claude account ----------
 
 const SAMPLE_ERRORS = {
-  not_granted: "Benchcraft was not allowed to use Claude in this view. Allow it from the artifact's permissions menu.",
+  bad_key: "That Anthropic API key was rejected. Check it under Settings, AI, then try again.",
+  offline: "Could not reach the Benchcraft server. Check it is running, then try again.",
   sampling_disabled: "Claude is not available for this account.",
   rate_limited: "Claude is busy or your usage limit was reached. Wait a moment and try again.",
   refused: "The model declined to answer this request. Nothing was saved. Rephrase and try again.",
@@ -77,8 +79,8 @@ const SAMPLE_ERRORS = {
 };
 
 async function ask(input, { json = true, check = null } = {}) {
-  const sample = window.claude ? await window.claude.use("sample") : null;
-  if (!sample) fail("This needs Claude. Open Benchcraft inside Claude to use it; everything else works without it.");
+  const sample = await platform.use("sample");
+  if (!sample) fail("This needs Claude, and no model is set up here. Add an Anthropic API key under Settings, AI; everything else works without one.");
   try {
     if (!json) return (await sample(input, { modelTier: "complex" })).text;
     const out = await sample.json(input, { modelTier: "complex" });
@@ -87,15 +89,15 @@ async function ask(input, { json = true, check = null } = {}) {
     return out;
   } catch (e) {
     if (e instanceof HttpError) throw e;
-    fail(SAMPLE_ERRORS[e.code] || `The model call failed (${e.code || e.message}). Nothing was saved.`);
+    fail(SAMPLE_ERRORS[e.code] || e.detail || `The model call failed (${e.code || e.message}). Nothing was saved.`);
   }
 }
 
-// ---------- files, kept in the artifact's own asset store ----------
+// ---------- files, kept by the Benchcraft server ----------
 
 async function assetsApi() {
-  const a = window.claude ? await window.claude.use("assets") : null;
-  if (!a) fail("Files can only be stored when Benchcraft is open inside Claude.");
+  const a = await platform.use("assets");
+  if (!a) fail("Files can only be stored when Benchcraft is running on its server.");
   return a;
 }
 async function putFile(file) {
@@ -104,14 +106,14 @@ async function putFile(file) {
 }
 async function dropFile(id) {
   if (!id) return;
-  try { const a = await window.claude?.use("assets"); if (a) await a.delete(id); } catch { /* already gone */ }
+  try { const a = await platform.use("assets"); if (a) await a.delete(id); } catch { /* already gone */ }
 }
 export const figureUrl = (f) => (f && f.asset_id ? "/_blob/" + f.asset_id : "");
 export const fileUrl = (rec) => (rec && rec.asset_id ? "/_blob/" + rec.asset_id : "");
 
 export async function download(rec) {
-  const d = window.claude ? await window.claude.use("downloads") : null;
-  if (!d) fail("Downloads are not available in this view.");
+  const d = await platform.use("downloads");
+  if (!d) fail("Downloads are not available here.");
   const blob = await (await fetch(fileUrl(rec))).blob();
   await d.save({ filename: rec.filename, data: blob });
 }
@@ -469,7 +471,7 @@ route("POST", "/experiments/{id}/challenge", async ({ id }) => {
   const c = { aim: last ? last.aim : "", expected: last ? last.expected : "", observed: last ? last.observed : "(nothing summarised yet; the bench notes are the record)" };
   const f = get("folder", e.folder_id);
   const blind = await ask(P.blindInput(e, c, folderHistory(recs, e.id), f ? f.name : "", earlierOpinions(e)), { check: P.checkBlind });
-  await insChained("challenge", { experiment_id: e.id, commitment_id: null, model: "claude.ai, complex tier", blind, divergence: null, created_at: now() });
+  await insChained("challenge", { experiment_id: e.id, commitment_id: null, model: "Claude", blind, divergence: null, created_at: now() });
   return exp(id);
 });
 route("POST", "/commitments/{id}/challenge", async ({ id }) => {
@@ -478,7 +480,7 @@ route("POST", "/commitments/{id}/challenge", async ({ id }) => {
   const f = get("folder", e.folder_id);
   const blind = await ask(P.blindInput(e, c, folderHistory(recs, e.id), f ? f.name : "", earlierOpinions(e)), { check: P.checkBlind });
   const div = await ask(P.divergenceInput(e, c, blind), { check: P.checkDivergence });
-  await insChained("challenge", { commitment_id: c.id, model: "claude.ai, complex tier", blind, divergence: div, created_at: now() });
+  await insChained("challenge", { commitment_id: c.id, model: "Claude", blind, divergence: div, created_at: now() });
   return exp(c.experiment_id);
 });
 route("POST", "/experiments/{id}/commitments", async ({ id }, b) => {
@@ -536,7 +538,7 @@ route("POST", "/projects/{pid}/connectors", async ({ pid }, b) => {
   return all("connector").filter((c) => c.project_id === Number(pid));
 });
 route("DELETE", "/connectors/{id}", async ({ id }) => { const c = need("connector", id); await del(c); return all("connector").filter((x) => x.project_id === c.project_id); });
-route("POST", "/connectors/{id}/call", () => fail("A web page inside Claude cannot call an outside address directly. This tool needs to be added as a connector on your Claude account."));
+route("POST", "/connectors/{id}/call", () => fail("Calling outside tools from Benchcraft is not set up yet."));
 
 route("GET", "/projects/{pid}/folders", ({ pid }) => listFolders(pid));
 route("POST", "/projects/{pid}/folders", async ({ pid }, b) => {
@@ -572,11 +574,11 @@ route("GET", "/experiments/{id}/literature/suggest", ({ id }) => {
 });
 route("POST", "/literature/search", async (_, b) => zot("literature_search", { query: b.query || "", include_preprints: !!b.include_preprints, reviews_only: !!b.reviews_only }));
 
-// Zotero and literature search run in benchcraft/local_mcp.py, reached through the Claude desktop app.
+// Zotero and literature search are not connected in the web app yet; see planning/.
 const ZOTERO = "host:benchcraft-local";
 async function zot(tool, args = {}) {
-  const m = window.claude ? await window.claude.use("mcp") : null;
-  if (!m) fail("Zotero is reached through the Claude desktop app. Open Benchcraft there.");
+  const m = await platform.use("mcp");
+  if (!m) fail("Zotero is not connected to Benchcraft yet. Drop a paper's PDF in instead.");
   try {
     const r = await m.callTool(ZOTERO, tool, args);
     return r.payload ?? JSON.parse(r.content?.[0]?.text || "null");
@@ -622,7 +624,7 @@ route("POST", "/papers/{key}/digest", async ({ key }) => {
   }
   const d = await ask(P.digestInput(it.title, text, source), { check: P.checkDigest });
   const old = all("paper_digest").find((x) => x.zotero_key === key);
-  const fields = { zotero_key: key, main_claim: d.main_claim, experiments: d.experiments || [], methods: d.methods || [], limitations: d.limitations || [], source, model: "claude.ai, complex tier", created_at: now() };
+  const fields = { zotero_key: key, main_claim: d.main_claim, experiments: d.experiments || [], methods: d.methods || [], limitations: d.limitations || [], source, model: "Claude", created_at: now() };
   if (old) await upd(old, fields); else await ins("paper_digest", fields);
   return getPaper(key);
 });
@@ -819,8 +821,8 @@ route("DELETE", "/line_events/{id}", async ({ id }) => { const e = need("line_ev
 
 export const DRIVE = "Google Drive";
 async function drive(tool, args) {
-  const m = window.claude ? await window.claude.use("mcp") : null;
-  if (!m) fail("Google Drive is reached through your Claude account. Open Benchcraft inside Claude.");
+  const m = await platform.use("mcp");
+  if (!m) fail("Google Drive is not connected to Benchcraft yet.");
   try {
     const r = await m.callTool(DRIVE, tool, args);
     return r.payload ?? JSON.parse(r.content?.[0]?.text || "null");
@@ -1017,8 +1019,8 @@ route("POST", "/lines/{id}/alert_draft", async ({ id }) => {
   const l = lineBundle(need("cell_line", id, "cell line"));
   const mgr = all("contact").find((c) => c.project_id === l.project_id && /lab manager/i.test(c.role) && c.email);
   if (!mgr) fail("Add the lab manager's email under Lab, Contacts first.");
-  const m = window.claude ? await window.claude.use("mcp") : null;
-  if (!m) fail("Gmail is reached through your Claude account. Open Benchcraft inside Claude.");
+  const m = await platform.use("mcp");
+  if (!m) fail("Gmail is not connected to Benchcraft yet.");
   const where = all("vial").filter((v) => v.cell_line_id === l.id && !v.removed_at).map((v) => {
     const b = get("box", v.box_id), st = b && get("storage", b.storage_id);
     return `${st ? st.name + ", " : ""}${b ? b.label : ""} ${String.fromCharCode(65 + v.row)}${v.col + 1}${v.passage ? ` (P${v.passage})` : ""}`;
@@ -1145,12 +1147,12 @@ route("POST", "/decks/{id}/to_drive", async ({ id }, b) => {
   return { id: f.id, url: f.viewUrl || "" };
 });
 
-// ---------- Google Calendar, connected by each person on their own Claude account ----------
+// ---------- Google Calendar (not connected in the web app yet; see planning/) ----------
 
 const CAL = "Google Calendar";
 const localIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T00:00:00`;
 async function cal(tool, args) {
-  const m = window.claude ? await window.claude.use("mcp") : null;
+  const m = await platform.use("mcp");
   if (!m) fail("not_connected");
   try {
     const r = await m.callTool(CAL, tool, args);
@@ -1434,7 +1436,7 @@ route("POST", "/claims/{id}/agent_challenge", async ({ id }) => {
   const qn = c.question_id ? get("question", c.question_id) : null;
   const e = c.experiment_id ? exp(c.experiment_id) : null;
   const out = await ask(P.claimChallengeInput(c, e, claimSources(c), earlier, qn ? qn.text : ""), { check: P.checkClaimChallenge });
-  await claimEvent(c, "challenged", { by_type: "agent", by_name: "claude.ai, complex tier", text: out.questions.join("\n"), weakest_link: out.weakest_link, would_withdraw_if: out.would_withdraw_if, on_earlier: out.on_earlier });
+  await claimEvent(c, "challenged", { by_type: "agent", by_name: "Claude", text: out.questions.join("\n"), weakest_link: out.weakest_link, would_withdraw_if: out.would_withdraw_if, on_earlier: out.on_earlier });
   return claimOut(c);
 });
 route("POST", "/claim_events/{id}/answer", async ({ id }, b) => {
@@ -1459,8 +1461,8 @@ route("POST", "/claims/{id}/ask", async ({ id }, b) => {
   const email = contact ? contact.email : String(b.email || "").trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || "")) fail("Pick a contact with an email, or type an address.");
   const name = contact ? contact.name : String(b.name || "").trim();
-  const m = window.claude ? await window.claude.use("mcp") : null;
-  if (!m) fail("Gmail is reached through your Claude account. Open Benchcraft inside Claude.");
+  const m = await platform.use("mcp");
+  if (!m) fail("Gmail is not connected to Benchcraft yet.");
   const src = claimSources(c);
   const rests = (c.rests_on || []).map((r) => `  - ${src[`${r.k}:${r.id}`] || r.label}`);
   const body = `Hi ${name || ""},\n\nI'm claiming:\n\n  ${c.text}\n\n${rests.length ? "It rests on:\n" + rests.join("\n") + "\n\n" : ""}${c.my_account ? `How I'd defend it: ${c.my_account}\n\n` : ""}Where is it weakest, and what would make you doubt it?\n\nThanks`;

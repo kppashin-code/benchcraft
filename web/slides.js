@@ -1,5 +1,6 @@
 // Slides from the record: the model lays them out, the page draws charts from the real files.
 import * as B from "./lib/backend.js";
+import * as platform from "./lib/platform.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const $ = (s, root = document) => root.querySelector(s);
@@ -89,8 +90,8 @@ function preview() {
   $("#sl-dl").onclick = async () => {
     const msg = $("#sl-msg");
     try {
-      const d = await window.claude?.use("downloads");
-      if (!d) { msg.textContent = "Downloads are not available in this view; save to Drive instead."; return; }
+      const d = await platform.use("downloads");
+      if (!d) { msg.textContent = "Downloads are not available here."; return; }
       const pptx = await build();
       await d.save({ filename: `${DECK.title.replace(/[^\w -]+/g, "").trim() || "slides"}.pptx`, data: await pptx.write({ outputType: "blob" }) });
     } catch (e) { msg.textContent = e.message || "Not saved."; }

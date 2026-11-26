@@ -10,10 +10,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import calc, connectors, datafiles, db, literature, llm, templates, transcribe, zotero
+from . import calc, connectors, datafiles, db, literature, llm, templates, transcribe, web, zotero
 
 app = FastAPI(title="Benchcraft")
-STATIC = Path(__file__).resolve().parent / "static"
 AUDIO_TYPES = {".mp3", ".m4a", ".wav", ".aac", ".ogg", ".flac", ".mp4", ".mov"}
 
 
@@ -1406,9 +1405,19 @@ def calibration(project_id: int):
     }
 
 
-@app.get("/")
-def index():
-    return FileResponse(STATIC / "index.html")
+# The web app: everything in web/ is the page, and benchcraft/web.py gives it storage,
+# files and the model. Mounted last, so every /api route above wins.
+WEB = Path(__file__).resolve().parent.parent / "web"
+app.include_router(web.router)
 
 
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+class _Revalidated(StaticFiles):
+    """The browser keeps its copy but checks the ETag each time, so an edit shows on reload."""
+
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
+app.mount("/", _Revalidated(directory=WEB, html=True), name="web")
