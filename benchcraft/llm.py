@@ -1,17 +1,44 @@
 import json
 import os
+import shutil
+import subprocess
+import tempfile
 
 import anthropic
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
-MODEL = os.environ.get("BENCHCRAFT_MODEL", "claude-opus-5")
+# Two ways to reach Claude:
+#   "api":         the Anthropic API, billed to ANTHROPIC_API_KEY.
+#   "claude-code": the `claude` CLI run headless, which uses whatever account
+#                  `claude auth login` signed in with, so a Pro or Max subscription.
+# BENCHCRAFT_BACKEND picks one; otherwise the API is used when a key is set and the
+# CLI when it is not.
+CLAUDE_BIN = shutil.which("claude")
+BACKEND = os.environ.get("BENCHCRAFT_BACKEND") or (
+    "api" if os.environ.get("ANTHROPIC_API_KEY") or not CLAUDE_BIN else "claude-code"
+)
+CLI_MODEL = os.environ.get("BENCHCRAFT_CLI_MODEL", "opus")
+CLI_TIMEOUT = int(os.environ.get("BENCHCRAFT_CLI_TIMEOUT", "600"))
+
+MODEL = (
+    f"claude-code/{CLI_MODEL}"
+    if BACKEND == "claude-code"
+    else os.environ.get("BENCHCRAFT_MODEL", "claude-opus-5")
+)
 
 _client: anthropic.Anthropic | None = None
 
 
 NO_KEY = (
     "No Anthropic API key. Everything else in Benchcraft works without one; only the "
-    "challenge, the definitions and the brief call out. Set ANTHROPIC_API_KEY and restart."
+    "challenge, the definitions and the brief call out. Set ANTHROPIC_API_KEY and restart, "
+    "or sign in with `claude auth login` to use your Claude subscription instead."
+)
+
+NOT_SIGNED_IN = (
+    "Claude Code is not signed in, so the challenge, the definitions and the brief cannot "
+    "run. In a terminal run `claude auth login`, sign in with your Claude account, then "
+    "try again. Nothing was saved."
 )
 
 
@@ -362,7 +389,69 @@ def _record_text(exp: dict, commitment: dict, include_interpretation: bool,
     return "\n\n".join(parts)
 
 
+def _cli(system: str, user: str, schema: type[BaseModel] | None = None):
+    """One turn through the headless `claude` CLI, with no tools, no project
+    settings, no MCP servers and no CLAUDE.md, so the model sees only the system
+    prompt and the record, exactly as it would through the API."""
+    if not CLAUDE_BIN:
+        raise RuntimeError("The `claude` command was not found. Install Claude Code first.")
+    args = [
+        CLAUDE_BIN, "-p",
+        "--output-format", "json",
+        "--system-prompt", system,
+        "--model", CLI_MODEL,
+        "--tools", "",
+        "--setting-sources", "",
+        "--strict-mcp-config",
+        "--disable-slash-commands",
+        "--no-session-persistence",
+    ]
+    if schema is not None:
+        args += ["--json-schema", json.dumps(schema.model_json_schema())]
+    # Without the API key in its environment the CLI falls back to the signed-in account.
+    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+    with tempfile.TemporaryDirectory(prefix="benchcraft-claude-") as cwd:
+        try:
+            proc = subprocess.run(
+                args, input=user, capture_output=True, text=True,
+                cwd=cwd, env=env, timeout=CLI_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(
+                f"Claude took longer than {CLI_TIMEOUT} seconds. Nothing was saved; try again."
+            )
+    try:
+        out = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        detail = (proc.stderr or proc.stdout).strip().splitlines()
+        raise RuntimeError(
+            "Claude Code did not answer. " + (detail[-1] if detail else f"Exit code {proc.returncode}.")
+        )
+    if out.get("is_error"):
+        msg = str(out.get("result") or "")
+        low = msg.lower()
+        if "login" in low or "authenticate" in low or "not logged in" in low:
+            raise RuntimeError(NOT_SIGNED_IN)
+        if "limit" in low:
+            raise RuntimeError(f"Your Claude plan's usage limit was reached. {msg}")
+        raise RuntimeError(f"Claude Code returned an error: {msg or 'no detail'}. Nothing was saved.")
+    if schema is None:
+        return out.get("result") or ""
+    data = out.get("structured_output")
+    if data is None:
+        try:
+            data = json.loads(out.get("result") or "")
+        except json.JSONDecodeError:
+            raise RuntimeError("Claude did not return the expected structure. Nothing was saved; try again.")
+    try:
+        return schema.model_validate(data)
+    except ValidationError:
+        raise RuntimeError("Claude did not return the expected structure. Nothing was saved; try again.")
+
+
 def _parse(system: str, user: str, schema: type[BaseModel]) -> BaseModel:
+    if BACKEND == "claude-code":
+        return _cli(system, user, schema)
     resp = _call(
         client().messages.parse,
         model=MODEL,
@@ -435,6 +524,66 @@ def paper_digest(title: str, text: str, source: str) -> dict:
     return _parse(DIGEST_SYSTEM, user, PaperDigest).model_dump()
 
 
+class Refused(RuntimeError):
+    pass
+
+
+GENERAL_SYSTEM = (
+    "You are the reasoning engine inside Benchcraft, a lab notebook. Each request states its "
+    "own role, the record to work from and the shape of the answer. Follow it exactly. When "
+    "it asks for JSON, reply with the JSON object alone: no prose, no code fences."
+)
+
+
+def complete(prompt: str, want_json: bool = True, api_key: str | None = None) -> str:
+    """One self-contained request from the web app. The prompt carries its own instructions
+    and output shape. A key passed in (the user's own) is used for this call only and is
+    never stored; otherwise the server's configured backend answers."""
+    if api_key is None and BACKEND == "claude-code":
+        return _cli(GENERAL_SYSTEM, prompt)
+    c = anthropic.Anthropic(api_key=api_key) if api_key else client()
+    try:
+        resp = c.messages.create(
+            model=MODEL if BACKEND == "api" else os.environ.get("BENCHCRAFT_MODEL", "claude-opus-5"),
+            max_tokens=16000,
+            system=GENERAL_SYSTEM,
+            messages=[{"role": "user", "content": prompt}],
+        )
+    except anthropic.AuthenticationError:
+        raise
+    except TypeError as e:
+        if "authentication" in str(e).lower():
+            raise RuntimeError(NO_KEY)
+        raise
+    except anthropic.RateLimitError:
+        raise RuntimeError("Rate limited by the API. Wait a moment and try again.")
+    except anthropic.APIConnectionError:
+        raise RuntimeError("Could not reach the API. Check your connection.")
+    except anthropic.APIStatusError as e:
+        raise RuntimeError(f"API error {e.status_code}. Nothing was saved.")
+    if resp.stop_reason == "refusal":
+        raise Refused("refused")
+    return "".join(b.text for b in resp.content if b.type == "text")
+
+
+def json_from_text(text: str):
+    """The first JSON object in a model's answer, tolerating code fences around it."""
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.split("\n", 1)[1] if "\n" in t else ""
+        t = t.rsplit("```", 1)[0]
+    try:
+        return json.loads(t)
+    except json.JSONDecodeError:
+        start, end = t.find("{"), t.rfind("}")
+        if start < 0 or end <= start:
+            raise ValueError("no JSON object")
+        try:
+            return json.loads(t[start:end + 1])
+        except json.JSONDecodeError:
+            raise ValueError("no JSON object")
+
+
 def supervisor_brief(project: dict, experiments: list[dict]) -> str:
     blocks = []
     for exp in experiments:
@@ -465,6 +614,8 @@ def supervisor_brief(project: dict, experiments: list[dict]) -> str:
         f"PROJECT: {project['name']}\n{project['description']}\n\n"
         "=== THE RECORD ===\n\n" + "\n\n---\n\n".join(blocks)
     )
+    if BACKEND == "claude-code":
+        return _cli(BRIEF_SYSTEM, user)
     resp = _call(
         client().messages.create,
         model=MODEL,
