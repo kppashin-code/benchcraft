@@ -1,3 +1,12 @@
+import * as B from "./lib/backend.js";
+import * as platform from "./lib/platform.js";
+import { showTodos } from "./todo.js";
+import { openFreezer } from "./freezer.js";
+import { openSlides } from "./slides.js";
+import { showToday } from "./today.js";
+import { openLab } from "./lab.js";
+import { renderClaimsCard, wireClaims, evidenceOf, openClaims } from "./claims.js";
+
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -28,6 +37,7 @@ function withHighlights(text) {
 }
 
 let PROJECT = null, EXP = null, CTX = [], TAB = "ref";
+let AI = false;
 let GLOSS = [], MATCHES = [], CONNS = [], FOLDERS = [], LOG = [];
 let TSTATUS = { ready: false, missing: [] };
 let ZSTATUS = { ready: false }, ZCOLLS = [], ZITEMS = [], ZALL = {};
@@ -36,13 +46,11 @@ let UPLOADED = [];
 let LIT = { query: "", results: [], used: "", dropped: [], preprints: false, reviews: false, ran: false };
 let SUGG = { context_keys: [], context_values: {}, terms: [] };
 let POLL = null;
-let PREFS = {
-  guided: localStorage.getItem("bc.guided") === "1",
-  confidence: localStorage.getItem("bc.confidence") === "1",
-};
-function setPref(k, v) { PREFS[k] = v; localStorage.setItem("bc." + k, v ? "1" : "0"); }
+const readPref = (k) => { try { return localStorage.getItem("bc." + k) === "1"; } catch { return false; } };
+let PREFS = { guided: readPref("guided"), confidence: readPref("confidence") };
+function setPref(k, v) { PREFS[k] = v; try { localStorage.setItem("bc." + k, v ? "1" : "0"); } catch { /* storage blocked */ } }
 let PEN = { open: false, colour: "#021C45", size: 2.2, erase: false, strokes: [] };
-const INK_COLOURS = ["#021C45", "#1a56b8", "#8d3b32", "#2f6b3f"];
+const INK_COLOURS = ["#021C45", "#1a56b8", "#a23b2c", "#24664f"];
 
 function strokeToPath(st) {
   const pts = st.points;
@@ -76,40 +84,26 @@ function inkSvg(rec) {
   </svg>`;
 }
 
-const STAGE_ORDER = ["notice", "commit", "challenge", "decide"];
 
-const STAGE_ICON = {
-  notice: `<svg viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.6"
-    stroke-linecap="round"><path d="M1 7h9"/><circle cx="14.5" cy="7" r="2.6"/></svg>`,
-  commit: `<svg viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.6"
-    stroke-linecap="round"><path d="M1 7h11"/><path d="M15.5 2.2v9.6"/></svg>`,
-  challenge: `<svg viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.6"
-    stroke-linecap="round"><path d="M1 7h5"/><path d="M6 7c4 0 4-5 8-5"/><path d="M6 7h8"/>
-    <path d="M6 7c4 0 4 5 8 5"/></svg>`,
-  decide: `<svg viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.6"
-    stroke-linecap="round"><path d="M1 7h5"/><path d="M6 7c4 0 4-5 8-5" opacity=".2"/>
-    <path d="M6 7c4 0 4 5 8 5" opacity=".2"/><path d="M6 7h9" stroke-width="2.4"/>
-    <circle cx="17" cy="7" r="2" fill="currentColor" stroke="none"/></svg>`,
-};
 
 async function api(path, method = "GET", body) {
-  const r = await fetch(`/api${path}`, {
-    method,
-    headers: body ? { "Content-Type": "application/json" } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
-  return r.json();
+  return B.api(path, method, body);
 }
 
-function inCycle(exp) { return exp && exp.mode === "cycle"; }
-
-function stageOf(exp) {
-  if (!exp || !exp.commitments || !exp.commitments.length) return "notice";
-  const c = exp.commitments[exp.commitments.length - 1];
-  if (!c.challenges.length) return "commit";
-  const ch = c.challenges[c.challenges.length - 1];
-  return ch.responses.length ? "decide" : "challenge";
+// The viewer has no prompt(), so short questions are asked in a small dialog.
+function askText(question) {
+  const dlg = $("#askdlg");
+  $("#ask-q").textContent = question;
+  $("#ask-a").value = "";
+  dlg.showModal();
+  $("#ask-a").focus();
+  return new Promise((resolve) => {
+    const done = (v) => { dlg.close(); resolve(v); };
+    $("#ask-ok").onclick = () => done($("#ask-a").value.trim() || null);
+    $("#ask-cancel").onclick = () => done(null);
+    $("#ask-a").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); done($("#ask-a").value.trim() || null); } };
+    dlg.oncancel = () => resolve(null);
+  });
 }
 
 async function boot() {
@@ -118,6 +112,10 @@ async function boot() {
     projects = [await api("/projects", "POST", { name: "Untitled project", description: "" })];
   }
   PROJECT = projects[0];
+  const settings = await api("/settings");
+  AI = !!settings.ai;
+  if (!settings.onboarded) setTimeout(() => welcome(settings), 400);
+  paintAi();
   TEMPLATES = await api("/templates");
   TSTATUS = await api("/transcription/status");
   ZSTATUS = await api("/zotero/status");
@@ -126,6 +124,7 @@ async function boot() {
       for (const it of await api("/zotero/items")) ZALL[it.key] = it;
     } catch (e) { ZSTATUS = { ready: false, detail: e.message }; }
   }
+  await loadReagents();
   await refreshList();
 }
 
@@ -147,13 +146,12 @@ function renderLog() {
   LOG.forEach(e => groups.get(groups.has(e.folder_id) ? e.folder_id : null).push(e));
 
   const item = (e) => {
-    const st = e.mode === "cycle" ? (e.stage || "notice") : "entry";
     return `<div class="log-item ${EXP && e.id === EXP.id ? "on" : ""}"
       draggable="true" data-id="${e.id}">
       <div class="t">${esc(e.title)}</div>
       <div class="log-meta">
-        <span class="badge ${st}">${st}</span>
         <span class="date">${e.created_at.slice(0, 10)}</span>
+        ${e.commitment_count ? `<span class="date">reading</span>` : ""}
         ${e.recording_count ? `<span class="date">${e.recording_count} voice</span>` : ""}
       </div>
       <button class="trash" data-delexp="${e.id}" title="Delete this entry">${TRASH}</button>
@@ -178,11 +176,45 @@ function renderLog() {
         : `<div style="padding:10px 16px" class="tiny muted">Nothing unfiled.</div>`}
     </div>`;
   }
-  $("#log").innerHTML = html || `<div style="padding:16px" class="small muted">Nothing yet.</div>`;
+  $("#log").innerHTML = html || `<div style="padding:16px" class="small muted">Nothing yet.
+    <div class="drop" id="import-drop" style="margin-top:12px">Bring in my old notebook<br>
+      <span class="tiny">drop benchcraft-export.json here, or click to choose</span></div>
+    <input type="file" id="import-file" accept="application/json,.json" style="display:none">
+    <div class="err tiny" id="import-err"></div></div>`;
+  const idrop = $("#import-drop");
+  if (idrop) {
+    const ifile = $("#import-file");
+    const run = async (f) => {
+      idrop.innerHTML = `${SPIN} bringing it in`;
+      try {
+        const out = await B.importOldNotebook(JSON.parse(await f.text()));
+        const projects = await api("/projects");
+        PROJECT = projects.find((p) => p.imported) || projects[0];
+        EXP = null;
+        await refreshList();
+        paintChain();
+        if (out.papers_without_files) {
+          $("#modal-body").innerHTML = `<h2>Your notebook is back</h2><p class="small">${out.experiments} entries in
+            ${out.folders} folders. ${out.papers_without_files} uploaded file${out.papers_without_files > 1 ? "s" : ""} came across as a
+            record only; drop the PDF or data file in again to attach it.</p>`;
+          modal.showAsDialog();
+        }
+      } catch (e) {
+        idrop.innerHTML = "Bring in my old notebook";
+        $("#import-err").textContent = e.message;
+      }
+    };
+    idrop.onclick = () => ifile.click();
+    idrop.ondragover = (e) => { e.preventDefault(); idrop.classList.add("over"); };
+    idrop.ondragleave = () => idrop.classList.remove("over");
+    idrop.ondrop = (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) run(e.dataTransfer.files[0]); };
+    ifile.onchange = () => ifile.files[0] && run(ifile.files[0]);
+  }
 
   $("#log").querySelectorAll(".log-item[data-id]").forEach(el =>
     el.onclick = (ev) => {
       if (ev.target.closest(".trash")) return;
+      if (PAGE !== "notebook") setPage("notebook");
       openExperiment(+el.dataset.id);
     });
   $("#log").querySelectorAll("[data-delexp]").forEach(el => el.onclick = async (ev) => {
@@ -228,34 +260,29 @@ function renderLog() {
 
 function renderStages() {
   $("#now-title").textContent = EXP ? EXP.title : "";
-  if (!inCycle(EXP)) {
-    $("#stages").innerHTML = EXP
-      ? `<button class="ghost sm" id="btn-cycle">Put this through the cycle</button>`
-      : "";
-    const b = $("#btn-cycle");
-    if (b) b.onclick = async () => {
-      EXP = await api(`/experiments/${EXP.id}/mode`, "PUT", { mode: "cycle" });
-      render(); renderStages(); reloadLog();
-    };
-    return;
-  }
-  const at = STAGE_ORDER.indexOf(stageOf(EXP));
-  $("#stages").innerHTML = STAGE_ORDER.map((s, i) => {
-    const cls = i < at ? "done" : i === at ? "now" : "";
-    return `<div class="stage ${cls}"><span class="num">${pad2(i + 1)}</span>${
-      STAGE_ICON[s]}${s}</div>`;
-  }).join(`<span class="stage-arrow">&rarr;</span>`);
+  $("#stages").innerHTML = "";
 }
 
 async function openExperiment(id) {
   if (POLL) { clearInterval(POLL); POLL = null; }
-  EXP = await api(`/experiments/${id}`);
+  [EXP, CONTACTS, QUESTIONS] = await Promise.all([api(`/experiments/${id}`), api(`/projects/${PROJECT.id}/contacts`), api(`/projects/${PROJECT.id}/questions`)]);
   if ((EXP.recordings || []).some(r => r.transcript_state === "running")) pollTranscripts();
   document.querySelectorAll(".log-item[data-id]").forEach(el =>
     el.classList.toggle("on", +el.dataset.id === id));
   render();
   renderStages();
   refreshRailData();
+}
+
+// The shelf, kept to hand for the note picker and the low-stock count.
+async function loadReagents() {
+  REAGENTS = await api(`/projects/${PROJECT.id}/reagents`);
+  const low = REAGENTS.filter(r => r.status !== "ok").length;
+  const b = $("#btn-bench");
+  let badge = b.querySelector(".lowbadge");
+  if (!low) { if (badge) badge.remove(); return; }
+  if (!badge) { badge = document.createElement("span"); badge.className = "lowbadge"; b.appendChild(badge); }
+  badge.textContent = `${low} low`;
 }
 
 async function refreshRailData() {
@@ -278,16 +305,13 @@ function render() {
   const resp = ch && ch.responses[ch.responses.length - 1] || null;
   const ctx = Object.entries(EXP.context || {});
 
-  const cycle = inCycle(EXP);
-  const banner = !cycle ? ""
-    : c
-    ? `<div class="banner">${LOCK_OPEN}Your view is committed. Challenge unlocked.</div>`
-    : `<div class="banner wait">${LOCK_SHUT}Write your own reading first. The challenge stays locked until you do.</div>`;
-
   $("#main").innerHTML = `
-    ${banner}
     <div class="card">
-      <h2>${esc(EXP.title)}</h2>
+      <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px">
+        <h2>${esc(EXP.title)}</h2>
+        <div style="text-align:right;flex:none"><button class="ghost sm" id="btn-history">History</button> <button class="ghost sm" id="btn-share">Share to Drive</button>
+          <div class="tiny muted" id="share-msg">${EXP.shared_doc ? `<a href="${esc(EXP.shared_doc)}" target="_blank" rel="noopener">last shared ${esc((EXP.shared_at || "").slice(0, 10))}</a>` : ""}</div></div>
+      </div>
       ${EXP.question ? `<div class="qline"><b>Q:</b> ${esc(EXP.question)}</div>` : ""}
       ${ctx.length ? `<div class="ctx">${ctx.map(([k, v]) =>
         `<b>${esc(k)}:</b> ${esc(v)}`).join("&nbsp;&nbsp; ")}</div>` : ""}
@@ -311,6 +335,7 @@ function render() {
             <div class="notes-row small">
               <div>${withHighlights(n.body)}
                 <span class="muted tiny">${n.source === "voice" ? "dictated, " : ""}${n.created_at.slice(0, 10)}</span>
+                ${(n.used || []).length ? `<div class="usechips">${n.used.map(u => `<span class="usechip" title="${u.counted ? "taken off the shelf" : "logged; the units do not match the bottle, so stock was not changed"}">&minus;${u.amount} ${esc(u.unit)} ${esc(u.name)}</span>`).join("")}</div>` : ""}
               </div>
               <button class="trash" data-delnote="${n.id}" title="Delete this note">${TRASH}</button>
             </div>`).join("")
@@ -318,6 +343,10 @@ function render() {
            the spreadsheet. Consistency of a gel, a line that looked unhappy, beads sitting low.</div>`}
       <div class="row" style="margin-top:10px">
         <input id="note" placeholder="Add an observation" list="note-terms">
+        ${REAGENTS.length ? `<select id="note-reagent" class="reagent-pick" aria-label="Add a reagent you used">
+          <option value="">+ reagent</option>
+          ${REAGENTS.map(r => `<option value="${r.id}">${esc(r.name)}${r.amount_left != null ? ` (${r.amount_left}${esc(r.unit || "")} left)` : ""}</option>`).join("")}
+        </select>` : ""}
         <datalist id="note-terms">
           ${SUGG.terms.map(t => `<option value="${esc(t)}"></option>`).join("")}
         </datalist>
@@ -326,36 +355,28 @@ function render() {
     </div>
     ${renderDatasets()}
     ${renderReagentsUsed()}
+    ${(EXP.cell_events || []).length ? `<div class="card"><h3>Cell lines</h3>
+      ${EXP.cell_events.map(e => `<div class="small" style="margin-bottom:5px"><strong>${esc(e.line_name)}</strong>
+        ${esc(e.type)}${e.passage ? `, P${esc(e.passage)}` : ""}${e.note ? `, ${esc(e.note)}` : ""}
+        <span class="muted tiny">${esc(e.date || e.created_at.slice(0, 10))}</span></div>`).join("")}</div>` : ""}
+    ${renderAdvice()}
+    ${renderFigures()}
     ${renderInk()}
     ${renderLinkedPapers()}
     ${renderConnectorOutput()}
-    ${cycle
-      ? `${c ? renderCommitment(c) : renderCommitForm()}
-         ${c ? (ch ? renderChallenge(ch, c, resp) : renderChallengeGate()) : ""}
-         ${c ? renderResolution(c, resp) : ""}`
-      : renderCycleOffer()}
+    ${renderReading(c)}
+    ${c ? renderResolution(c, resp) : ""}
+    ${renderClaimsCard(EXP, { ai: AI, evidence: evidenceOf(EXP, ZALL), contacts: CONTACTS, questions: QUESTIONS })}
+    ${renderSecondOpinion()}
   `;
   wire(c, ch);
-}
-
-function renderCycleOffer() {
-  return `<div class="card">
-    <h3>This is a plain notebook entry</h3>
-    <p class="small muted" style="margin-top:-4px">Record whatever you like here. Nothing is
-    gated and no model sees any of it.</p>
-    <p class="small" style="margin-top:10px">If you want this one argued with, put it through
-    the cycle. You will write what you expected, what you saw, what you think it means and how
-    confident you are. That gets locked, and only then does the challenge open. The order is the
-    point: an interpretation written after reading the model's is not independent of it.</p>
-    <div style="margin-top:14px"><button id="btn-cycle-inline">Put this through the cycle</button></div>
-  </div>`;
 }
 
 function renderCommitment(c) {
   return `<div class="commitcard">
     <div class="hd">
-      <span class="l">Your committed interpretation</span>
-      <span class="p">preserved</span>
+      <span class="l">My reading</span>
+      <span class="p">${c.locked_at.slice(0, 10)}</span>
     </div>
     <div style="font-size:15.5px;line-height:1.6">${withHighlights(c.interpretation)}</div>
     ${c.confidence != null ? `<div class="meter">
@@ -367,10 +388,13 @@ function renderCommitment(c) {
       ${c.expected ? `<dt>Expected</dt><dd>${esc(c.expected)}</dd>` : ""}
       <dt>Observed</dt><dd>${withHighlights(c.observed)}</dd>
       ${c.disconfirming ? `<dt>Would change your mind</dt><dd>${esc(c.disconfirming)}</dd>` : ""}
+      ${c.surprise ? `<dt>What surprised me</dt><dd>${esc(c.surprise)}</dd>` : ""}
+      ${c.particular ? `<dt>Particular to this run</dt><dd>${esc(c.particular)}</dd>` : ""}
       ${c.proposed_next ? `<dt>Next experiment you proposed</dt><dd>${esc(c.proposed_next)}</dd>` : ""}
     </dl>
     <div class="tiny muted" style="margin-top:16px">
-      Locked ${c.locked_at.replace("T", " ").slice(0, 16)}. Your words, unedited.
+      Saved ${c.locked_at.replace("T", " ").slice(0, 16)}, kept as written.
+      <button class="link" data-claimfrom="reading" data-cid="${c.id}">stand behind this as a claim</button>
     </div>
   </div>`;
 }
@@ -386,6 +410,88 @@ function renderDatasets() {
         ? `, ${d.n_rows} rows x ${d.n_cols} cols` : ""}</div>
     </div>`).join("")}
   </div>`;
+}
+
+// Advice from anyone, weighed by its reasons rather than by who gave it.
+const SOURCE_LABEL = { supervisor: "supervisor", peer: "peer", paper: "paper", protocol: "protocol", model: "model", other: "other" };
+function renderAdvice() {
+  const list = EXP.advice || [];
+  const opt = (a, v, l) => `<button class="wt ${a.stance === v ? "on" : ""}" data-adv="${a.id}" data-stance="${v}">${l}</button>`;
+  return `<div class="card">
+    <h3>Advice</h3>
+    <p class="tiny muted" style="margin-top:-6px">From a supervisor, a colleague, a paper, a protocol or a model. Weigh each one on its reasons.</p>
+    ${list.map(a => `<div class="adv">
+      <div class="row" style="gap:8px;flex-wrap:wrap"><span class="pill">${esc(SOURCE_LABEL[a.source_type] || a.source_type)}</span>${a.source_name ? `<span class="small"><strong>${esc(a.source_name)}</strong></span>` : ""}
+        <span class="tiny muted">${a.created_at.slice(0, 10)}</span><span style="flex:1"></span><button class="link" data-advrm="${a.id}">remove</button></div>
+      <div style="margin-top:4px">${esc(a.said)}</div>
+      ${a.their_reason ? `<div class="small muted">Their reason: ${esc(a.their_reason)}</div>` : `<div class="tiny muted">No reason given with it.</div>`}
+      <div class="weigh">
+        <div class="row" style="gap:6px;flex-wrap:wrap">${opt(a, "moves", "This moves me")}${opt(a, "not", "This does not")}${opt(a, "unsure", "Not sure yet")}</div>
+        <input class="weigh-why" data-advwhy="${a.id}" placeholder="because…" value="${esc(a.my_reason || "")}">
+      </div></div>`).join("")}
+    <details ${list.length ? "" : "open"}><summary class="small">Add advice</summary>
+      <div class="ctx-row" style="grid-template-columns:1fr 2fr;margin-top:8px">
+        <select id="adv-src">${Object.entries(SOURCE_LABEL).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
+        <input id="adv-who" placeholder="who or which paper">
+      </div>
+      <textarea id="adv-said" rows="2" placeholder="what they suggested"></textarea>
+      <input id="adv-why" placeholder="the reason they gave, if any" style="margin-top:5px">
+      <button class="ghost sm" id="adv-add" style="margin-top:8px">Add</button>
+      <div class="err tiny" id="adv-err"></div>
+    </details>
+  </div>`;
+}
+
+// Figures pulled from GitHub through the helper on this Mac.
+function renderFigures() {
+  const figs = EXP.figures || [];
+  return `<div class="card">
+    <div class="row" style="justify-content:space-between"><h3 style="margin:0">Figures</h3>
+      <button class="ghost sm" id="fig-add">+ From GitHub</button></div>
+    ${figs.length ? `<div class="figs">${figs.map(f => `<figure class="fig">
+      <img src="${esc(B.figureUrl(f))}" alt="${esc(f.caption)}" loading="lazy">
+      <figcaption><input data-figcap="${f.id}" value="${esc(f.caption)}" aria-label="Caption">
+        <div class="tiny muted">${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.repo.split("/")[1])}/${esc(f.path)}</a>` : esc(f.path)}
+        <button class="link" data-figrm="${f.id}">remove</button></div></figcaption></figure>`).join("")}</div>`
+      : `<p class="tiny muted" style="margin-top:6px">Plots and images from your repos, kept with this entry and ready for slides.</p>`}
+  </div>`;
+}
+
+async function pickFigure() {
+  modal.classList.add("wide");
+  $("#modal-body").innerHTML = `<h2>Figures from GitHub</h2><p class="small muted">${SPIN} loading your repositories</p>`;
+  modal.showModal();
+  let repos;
+  try { repos = await api("/github/repos"); }
+  catch (e) { $("#modal-body").innerHTML = `<h2>Figures from GitHub</h2><div class="err">${esc(e.message)}</div>`; return; }
+  $("#modal-body").innerHTML = `<h2>Figures from GitHub</h2>
+    <div class="row" style="flex-wrap:wrap">
+      <select id="gh-repo" style="flex:1;min-width:180px">${repos.map(r => `<option value="${esc(r.full_name)}">${esc(r.name)}${r.private ? " (private)" : ""}</option>`).join("")}</select>
+      <input id="gh-filter" placeholder="filter, e.g. figures/ or umap" style="flex:1;min-width:180px">
+    </div>
+    <div class="err" id="gh-err"></div>
+    <div id="gh-list" style="margin-top:12px"></div>`;
+  let figs = [];
+  const draw = () => {
+    const q = $("#gh-filter").value.toLowerCase();
+    const shown = figs.filter(f => f.path.toLowerCase().includes(q)).slice(0, 200);
+    $("#gh-list").innerHTML = shown.length ? `<div class="gh-files">${shown.map(f => `<button class="gh-file" data-path="${esc(f.path)}">
+      <span>${esc(f.path)}</span><span class="tiny muted">${Math.max(1, Math.round(f.size / 1024))} kB</span></button>`).join("")}</div>`
+      : `<p class="small muted">No images${q ? " match" : " in this repository"}.</p>`;
+    $("#gh-list").querySelectorAll("[data-path]").forEach(b => b.onclick = async () => {
+      b.disabled = true; b.querySelector("span").textContent = "attaching…";
+      try { EXP = await api(`/experiments/${EXP.id}/figures`, "POST", { repo: $("#gh-repo").value, path: b.dataset.path }); modal.close(); render(); }
+      catch (e) { b.disabled = false; b.querySelector("span").textContent = b.dataset.path; $("#gh-err").textContent = e.message; }
+    });
+  };
+  const load = async () => {
+    $("#gh-list").innerHTML = `<span class="small muted">${SPIN} reading the repository</span>`;
+    try { figs = (await api(`/github/figures?repo=${encodeURIComponent($("#gh-repo").value)}`)).figures || []; draw(); }
+    catch (e) { $("#gh-list").innerHTML = ""; $("#gh-err").textContent = e.message; }
+  };
+  $("#gh-repo").onchange = load;
+  $("#gh-filter").oninput = draw;
+  load();
 }
 
 function renderReagentsUsed() {
@@ -559,7 +665,7 @@ function renderConnectorOutput() {
 function renderCommitForm() {
   return `<div class="card">
     <div class="row" style="justify-content:space-between;align-items:flex-start">
-      <h3 style="margin:0">Your view, before anything answers</h3>
+      <h3 style="margin:0">${EXP.commitments.length ? "A new reading" : "My reading"}</h3>
       <div class="row" style="gap:14px">
         <label class="tiny" style="margin:0;font-weight:400;white-space:nowrap">
           <input type="checkbox" id="opt-guided" ${PREFS.guided ? "checked" : ""}
@@ -570,8 +676,7 @@ function renderCommitForm() {
       </div>
     </div>
     <p class="small muted" style="margin-top:6px">
-      Write it however you write. Once you lock it, it cannot be edited, and only then does the
-      challenge open.</p>
+      Write it however you write. Each reading is kept as written, so a new one sits beside the old.</p>
 
     ${PREFS.guided ? `
       <label>What did you expect?
@@ -595,41 +700,97 @@ function renderCommitForm() {
       <label>Conclusions</label>
       <textarea id="f-interpretation" rows="4" placeholder="what you make of it"></textarea>`}
 
+    <label>What surprised me <span class="hint">Optional. Where it went against what you expected.</span></label>
+    <textarea id="f-surprise" rows="2"></textarea>
+    <label>What is particular about this run <span class="hint">Optional. Where the protocol or the usual rule did not quite fit.</span></label>
+    <textarea id="f-particular" rows="2"></textarea>
+
     ${PREFS.confidence ? `
       <label>How confident are you? <span id="conflabel" class="conf">60</span>/100</label>
       <input type="range" id="f-confidence" min="0" max="100" value="60" style="padding:0">` : ""}
 
-    <div style="margin-top:16px"><button id="btn-lock">Lock this and continue</button></div>
+    <div style="margin-top:16px"><button id="btn-lock">Save this reading</button></div>
     <div class="err" id="lock-err"></div>
   </div>`;
 }
 
-function renderChallengeGate() {
-  return `<div class="card">
-    <div class="gate">
-      Your view is on the record.<br>
-      <button class="ai" id="btn-challenge" style="margin-top:13px">Now let it be challenged</button>
-      <div class="small" style="margin-top:11px;max-width:52ch;margin-inline:auto">
-        The model will generate its own explanations <em>without seeing your interpretation</em>,
-        then compare. That is why the overlap means something.
-      </div>
-    </div>
-    <div class="err" id="ch-err"></div>
+// The optional reading: the latest in full, earlier ones folded, and a form for a new one.
+function renderReading(c) {
+  const earlier = EXP.commitments.slice(0, -1).reverse();
+  return `${c ? renderCommitment(c) : ""}
+    ${earlier.length ? `<details class="card"><summary class="small">Earlier readings (${earlier.length})</summary>
+      ${earlier.map(renderCommitment).join("")}</details>` : ""}
+    <details class="card reading-form" ${c ? "" : "open"}>
+      <summary class="small">${c ? "Write a new reading" : "Write down your reading"}</summary>
+      ${renderCommitForm().replace(/^<div class="card">/, "<div>")}
+    </details>`;
+}
+
+// Second opinions on this entry, newest last, with the button to ask for another.
+function renderSecondOpinion() {
+  const early = (EXP.early_challenges || []).map(ch => ({ ch, c: null, resp: null }));
+  const linked = EXP.commitments.flatMap(c => c.challenges.map(ch => ({ ch, c, resp: ch.responses[ch.responses.length - 1] || null })));
+  const all = [...early, ...linked].sort((a, b) => (a.ch.created_at < b.ch.created_at ? -1 : 1));
+  if (!AI && !all.length) return "";
+  return `${all.map(({ ch, c, resp }) => c ? renderChallenge(ch, c, resp) : renderOpinionOnly(ch)).join("")}
+    ${AI ? `<div class="card"><div class="row" style="flex-wrap:wrap">
+      <button class="ai" id="btn-second">Get a second opinion</button>
+      <span class="tiny muted" style="flex:1;min-width:200px">Reads this entry as it stands${EXP.commitments.length ? ", then compares with your latest reading" : ""}.</span></div>
+      ${EXP.question ? "" : `<div class="tiny" style="color:var(--amber);margin-top:6px">This entry has no question yet, so an opinion on it has nothing to answer to. <button class="link" id="btn-addq">add the question</button></div>`}
+      <div class="err" id="second-err"></div></div>` : ""}`;
+}
+
+// Under each possibility: does it move you, and why. Neither answer counts for more than the reason.
+function weighBox(ch, i) {
+  const w = [...(ch.weighs || [])].reverse().find(x => x.index === i);
+  const opt = (v, l) => `<button class="wt ${w && w.stance === v ? "on" : ""}" data-weigh="${ch.id}" data-i="${i}" data-stance="${v}">${l}</button>`;
+  return `<div class="weigh">
+    <div class="row" style="gap:6px;flex-wrap:wrap">${opt("moves", "This moves me")}${opt("not", "This does not")}${opt("unsure", "Not sure yet")}
+      ${w && w.stance === "moves" ? `<button class="link" data-claimfrom="opinion" data-ch="${ch.id}" data-i="${i}">make it a claim</button>` : ""}</div>
+    <input class="weigh-why" data-why="${ch.id}:${i}" placeholder="because…" value="${esc(w ? w.reason : "")}">
+    ${w && w.stance !== "unsure" && (w.reason || "").trim().split(/\s+/).filter(Boolean).length < 4 ? `<div class="tiny" style="color:var(--amber)">Say why, in a few words. The reason is the part worth keeping.</div>` : ""}
   </div>`;
 }
 
+// The model answering for what it said last time, so it cannot quietly change its mind.
+function sinceLast(b) {
+  return (b.since_last_time || []).length ? `<div class="hypo since"><div class="n">Since its last opinion</div>${ul(b.since_last_time, "q")}</div>` : "";
+}
+
+function renderOpinionOnly(ch) {
+  const b = ch.blind;
+  return `<div class="sect-label">Second opinion &middot; ${ch.created_at.slice(0, 10)}</div>
+    ${b.explanations.map((e, i) => `<div class="hypo">
+      <div class="n">Possibility ${pad2(i + 1)} &middot; ${esc(e.kind)}</div>
+      <div class="body"><strong>${esc(e.label)}.</strong> ${esc(e.statement)}</div>
+      ${ul(e.supports, "pro")}${ul(e.contradicts, "con")}
+      <div class="kill">Ruled out by: ${esc(e.would_rule_out)}</div>${weighBox(ch, i)}</div>`).join("")}
+${sinceLast(b)}${(b.questions_for_you || []).length ? `<div class="hypo qs"><div class="n">Questions for you</div>${ul(b.questions_for_you, "q")}
+      <div class="tiny muted" style="margin-top:6px">Worth answering in your notes or your next reading. They test your reasons; they do not have answers attached.</div></div>` : ""}
+    <div class="hypo"><div class="n">What would distinguish these?</div>
+      <div class="body">${esc(b.discriminating_experiment.description)}</div>
+      <div class="small muted" style="margin-top:7px">${esc(b.discriminating_experiment.reads_out)}</div>
+      ${(b.missing_controls || []).length ? `<div class="sub">Controls missing from the record</div>${ul(b.missing_controls, "con")}` : ""}
+      ${(b.record_is_silent_on || []).length ? `<div class="sub">Your record didn't say</div>${ul(b.record_is_silent_on, "con")}` : ""}
+    </div>`;
+}
+
 function renderChallenge(ch, c, resp) {
+  const latest = EXP.commitments.length && c === EXP.commitments[EXP.commitments.length - 1] && ch === c.challenges[c.challenges.length - 1];
   const b = ch.blind, d = ch.divergence;
   return `
-  <div class="sect-label">Challenges</div>
+  <div class="sect-label">Second opinion &middot; ${ch.created_at.slice(0, 10)}</div>
   ${b.explanations.map((e, i) => `
     <div class="hypo">
-      <div class="n">Alternative hypothesis ${pad2(i + 1)} &middot; ${esc(e.kind)}</div>
+      <div class="n">Possibility ${pad2(i + 1)} &middot; ${esc(e.kind)}</div>
       <div class="body"><strong>${esc(e.label)}.</strong> ${esc(e.statement)}</div>
       ${ul(e.supports, "pro")}${ul(e.contradicts, "con")}
       <div class="kill">Ruled out by: ${esc(e.would_rule_out)}</div>
+      ${weighBox(ch, i)}
     </div>`).join("")}
 
+  ${sinceLast(b)}${(b.questions_for_you || []).length ? `<div class="hypo qs"><div class="n">Questions for you</div>${ul(b.questions_for_you, "q")}
+      <div class="tiny muted" style="margin-top:6px">Worth answering in your notes or your next reading. They test your reasons; they do not have answers attached.</div></div>` : ""}
   <div class="hypo">
     <div class="n">What would distinguish these?</div>
     <div class="body">${esc(b.discriminating_experiment.description)}
@@ -644,7 +805,7 @@ function renderChallenge(ch, c, resp) {
       ${ul(b.record_is_silent_on, "con")}` : ""}
   </div>
 
-  ${d ? `<div class="ai-block" style="border-left-color:var(--navy);background:#f4f3ee">
+  ${d ? `<div class="ai-block" style="border-left-color:var(--navy);background:var(--sunk)">
     <div class="who" style="color:var(--navy)">Where you and it diverge</div>
     <div class="small"><strong>Your reading maps to:</strong> ${esc(d.matches)}</div>
     ${(d.they_saw_that_you_missed || []).length ? `
@@ -670,10 +831,9 @@ function renderChallenge(ch, c, resp) {
         <div>${esc(resp.chosen_next)}</div>` : ""}
     </div>
     <div class="card"><button class="ghost sm" id="btn-branch">Create the next experiment from this decision</button></div>`
-  : `<div class="card">
-      <h3>Your decision</h3>
-      <p class="small muted" style="margin-top:-4px">Holding your position is a legitimate answer,
-      and so is changing it. What is recorded is which one you did, and why.</p>
+  : !latest ? "" : `<div class="card">
+      <h3>Your take</h3>
+      <p class="small muted" style="margin-top:-4px">Optional. Keeping your reading is as good an answer as changing it.</p>
       <label>Where do you land?</label>
       <select id="r-stance">
         <option value="held">I hold my interpretation</option>
@@ -712,7 +872,7 @@ async function confirmDeleteExperiment(id) {
       <ul class="ev con">${rows.map(r =>
         `<li>${r[0]} ${r[0] === 1 ? r[1] : r[2]}</li>`).join("")}</ul>`
       : `<p class="small muted">This entry has nothing recorded against it yet.</p>`}
-    ${p.commitments ? `<p class="small" style="margin-top:12px;color:#8d3b32">
+    ${p.commitments ? `<p class="small" style="margin-top:12px;color:var(--rust)">
       A locked commitment cannot be recreated. It was your view at a moment that has passed,
       and deleting it removes that call from your calibration for good.</p>` : ""}
     ${p.children.length ? `<p class="small muted" style="margin-top:12px">
@@ -720,10 +880,10 @@ async function confirmDeleteExperiment(id) {
       one and will be kept, but will lose the link back:
       ${p.children.map(t => esc(t)).join(", ")}.</p>` : ""}
     <div class="row" style="margin-top:18px">
-      <button class="ghost" onclick="modal.close()">Keep it</button>
-      <button id="do-delete" style="background:#8d3b32;border-color:#8d3b32">Delete permanently</button>
+      <button class="ghost" data-close>Keep it</button>
+      <button id="do-delete" style="background:var(--rust);border-color:var(--rust);color:var(--on-ink)">Delete permanently</button>
     </div>`;
-  modal.showModal();
+  modal.showAsDialog();
   $("#do-delete").onclick = async () => {
     await api(`/experiments/${id}`, "DELETE");
     modal.close();
@@ -781,14 +941,13 @@ function renderDataRail() {
   const ds = (EXP && EXP.datasets) || [];
   $("#rail").innerHTML = `<div class="ref-body">
     <h3>Data on this entry</h3>
-    <p class="tiny muted" style="margin-top:-5px">Files stay on this machine, in
-    <code>benchcraft/data</code>. Nothing is uploaded and nothing is sent to a model unless you
-    ask for it explicitly.</p>
+    <p class="tiny muted" style="margin-top:-5px">Files are kept privately with your copy of
+    Benchcraft. Nothing is sent to a model unless you ask for it explicitly.</p>
     <select id="ds-kind" style="margin-bottom:6px">
       ${DATA_KINDS.map(k => `<option value="${k}">${k}</option>`).join("")}
     </select>
     <div class="drop" id="ds-drop">Drop a file here, or click to choose<br>
-      <span class="tiny">csv, tsv, txt, xlsx, json, images, pdf. up to 60 MB</span></div>
+      <span class="tiny">csv, tsv, txt, xlsx, json, images, pdf. up to 20 MB</span></div>
     <input type="file" id="ds-file" style="display:none">
     <div class="err tiny" id="ds-err"></div>
     <div style="margin-top:12px">
@@ -800,10 +959,19 @@ function renderDataRail() {
           </div>
           <div class="m">${esc(d.kind)}${d.n_rows != null
             ? `, ${d.n_rows} rows x ${d.n_cols} cols` : ""}, ${(d.size_bytes / 1024).toFixed(0)} kB</div>
+          <div class="tiny" style="margin-top:3px">${d.drive_url ? `<a href="${esc(d.drive_url)}" target="_blank" rel="noopener">in Drive</a>`
+            : d.asset_id ? `<button class="link" data-todrive="${d.id}">save to Drive</button>` : ""}</div>
         </div>`).join("") : `<div class="small muted">Nothing attached yet.</div>`}
     </div>
     <button class="ghost sm" id="ds-all" style="margin-top:14px;width:100%">
       Compare across the project</button>
+    <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--rule)">
+      <h3>From Google Drive</h3>
+      <p class="tiny muted" style="margin-top:-5px">CSVs and Sheets from your Drive, attached to this entry. Wet or dry lab, the file stays in Drive.</p>
+      <div class="row"><input id="dr-q" placeholder="search your Drive" style="flex:1"><button class="ghost sm" id="dr-go">Search</button></div>
+      <div class="err tiny" id="dr-err"></div>
+      <div id="dr-out" style="margin-top:8px"></div>
+    </div>
   </div>`;
 
   const drop = $("#ds-drop"), file = $("#ds-file");
@@ -811,14 +979,13 @@ function renderDataRail() {
     if (!EXP) { $("#ds-err").textContent = "Open an entry first."; return; }
     $("#ds-err").textContent = "";
     drop.textContent = "reading";
-    const fd = new FormData();
-    fd.append("file", f);
-    const q = new URLSearchParams({ kind: $("#ds-kind").value, label: "" });
-    const r = await fetch(`/api/experiments/${EXP.id}/datasets?${q}`, { method: "POST", body: fd });
+    let out;
+    try { out = await B.uploadDataset(EXP.id, f, $("#ds-kind").value); }
+    catch (e) { $("#ds-err").textContent = e.message || "Upload failed"; }
     drop.innerHTML = `Drop a file here, or click to choose<br>
-      <span class="tiny">csv, tsv, txt, xlsx, json, images, pdf. up to 60 MB</span>`;
-    if (!r.ok) { $("#ds-err").textContent = (await r.json()).detail || "Upload failed"; return; }
-    EXP = (await r.json()).experiment;
+      <span class="tiny">csv, tsv, txt, xlsx, json, images, pdf. up to 20 MB</span>`;
+    if (!out) return;
+    EXP = out.experiment;
     render(); renderRail();
   };
   drop.onclick = () => file.click();
@@ -836,6 +1003,31 @@ function renderDataRail() {
     render(); renderRail();
   });
   $("#ds-all").onclick = openDataView;
+  $("#rail").querySelectorAll("[data-todrive]").forEach(el => el.onclick = async () => {
+    el.textContent = "saving…";
+    try { await api(`/datasets/${el.dataset.todrive}/to_drive`, "POST"); EXP = await api(`/experiments/${EXP.id}`); renderRail(); }
+    catch (e) { el.textContent = "save to Drive"; $("#ds-err").textContent = e.message; }
+  });
+  const drSearch = async () => {
+    $("#dr-err").textContent = "";
+    $("#dr-out").innerHTML = `<span class="tiny muted">${SPIN} searching</span>`;
+    try {
+      const files = await api(`/drive/search?q=${encodeURIComponent($("#dr-q").value)}`);
+      $("#dr-out").innerHTML = files.length ? files.map(f => `<div class="paper">
+        <div class="pt">${esc(f.title)}</div>
+        <div class="pm">${f.mimeType.includes("spreadsheet") ? "Sheet" : "file"}${f.modifiedTime ? `, ${f.modifiedTime.slice(0, 10)}` : ""}
+          ${EXP ? ` <button class="link" data-attach="${esc(f.id)}">attach here</button>` : ""}</div></div>`).join("")
+        : `<span class="small muted">Nothing found.</span>`;
+      $("#dr-out").querySelectorAll("[data-attach]").forEach(b => b.onclick = async () => {
+        const f = files.find(x => x.id === b.dataset.attach);
+        b.textContent = "reading…";
+        try { EXP = (await api(`/experiments/${EXP.id}/datasets/drive`, "POST", { fileId: f.id, title: f.title, mimeType: f.mimeType, viewUrl: f.viewUrl, kind: $("#ds-kind").value })).experiment; render(); renderRail(); }
+        catch (e) { b.textContent = "attach here"; $("#dr-err").textContent = e.message; }
+      });
+    } catch (e) { $("#dr-out").innerHTML = ""; $("#dr-err").textContent = e.message; }
+  };
+  $("#dr-go").onclick = drSearch;
+  $("#dr-q").onkeydown = (e) => { if (e.key === "Enter") drSearch(); };
 }
 
 async function openDataset(id) {
@@ -845,7 +1037,8 @@ async function openDataset(id) {
     <h2 style="font-size:19px">${esc(d.label || d.filename)}</h2>
     <div class="small muted">${esc(d.kind)}, ${esc(d.filename)}, ${(d.size_bytes / 1024).toFixed(0)} kB
       ${d.n_rows != null ? `, ${d.n_rows} rows x ${d.n_cols} columns` : ""}</div>
-    <div class="tiny"><a href="/api/datasets/${d.id}/file" download>download the original</a></div>
+    <div class="tiny">${d.drive_url ? `<a href="${esc(d.drive_url)}" target="_blank" rel="noopener">open in Google Drive</a>` : `<button class="link" id="ds-dl">download the original</button>`}
+      <span class="muted" id="ds-dl-msg"></span></div>
 
     ${d.columns.length ? `<h3 style="margin-top:20px">Columns</h3>
       <div class="dscroll"><table class="dtable">
@@ -867,6 +1060,9 @@ async function openDataset(id) {
     <p class="tiny muted" style="margin-top:14px">Benchcraft reads the shape of this file so you
     can see it. It does not interpret it, and no model has seen it.</p>`;
   modal.showModal();
+  if ($("#ds-dl")) $("#ds-dl").onclick = async () => {
+    try { await B.download(B.datasetRecord(d.id)); } catch (e) { $("#ds-dl-msg").textContent = e.message; }
+  };
 }
 
 async function openDataView() {
@@ -905,11 +1101,7 @@ function renderRefRail() {
       <div class="d">Definitions only. What a term denotes, never what your result means.
       That part stays yours.</div>
     </div>
-    <div class="ref-state ${committed ? "" : "wait"}">
-      ${committed
-        ? "Your view is committed. Sources and AI analysis are now visible."
-        : "Definitions are always available. AI interpretation stays locked until you commit."}
-    </div>
+
     <div class="ref-body">
       <div class="ref-count">${shown.length} term${shown.length === 1 ? "" : "s"} recognised</div>
       <div class="chips">
@@ -927,7 +1119,7 @@ function renderRefRail() {
       <div class="tiny muted" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--rule)">
         Select any word in the middle pane to define it in the context of this experiment.
       </div>
-      <button class="ghost sm" id="g-detect" style="margin-top:10px;width:100%">Scan this record for terms</button>
+      ${AI ? `<button class="ghost sm" id="g-detect" style="margin-top:10px;width:100%">Scan this record for terms</button>` : ""}
       <div class="err tiny" id="g-err"></div>
       <div style="margin-top:16px">
         <h3>Add your own</h3>
@@ -949,7 +1141,7 @@ function renderRefRail() {
     EXP = await api(`/highlights/${el.dataset.unmark}`, "DELETE");
     render(); renderRail();
   });
-  $("#g-detect").onclick = async (e) => {
+  if ($("#g-detect")) $("#g-detect").onclick = async (e) => {
     const b = e.target;
     b.disabled = true; b.innerHTML = `${SPIN} reading`;
     try {
@@ -1000,6 +1192,7 @@ document.addEventListener("mouseup", (e) => {
   SELTERM = text;
   const r = sel.getRangeAt(0).getBoundingClientRect();
   const pop = $("#selpop");
+  pop.querySelector('[data-act="define"]').hidden = !AI;
   pop.style.display = "block";
   pop.style.left = `${window.scrollX + r.left + r.width / 2 - pop.offsetWidth / 2}px`;
   pop.style.top = `${window.scrollY + r.top - pop.offsetHeight - 8}px`;
@@ -1045,9 +1238,7 @@ function renderVoiceRail() {
       summarise a voice note, ever. A summary of a hunch is someone else's hunch.</p>
     ${TSTATUS.ready
       ? `<div class="tiny muted">Runs locally on this Mac: ${esc(TSTATUS.engine)}. Audio never leaves the machine.</div>`
-      : `<div class="tiny" style="color:#8d3b32">Local transcription not set up:<br>${
-          (TSTATUS.missing || []).map(m => esc(m)).join("<br>")}<br>
-          You can still upload and type the transcript yourself.</div>`}
+      : `<div class="tiny muted">${(TSTATUS.missing || []).map(m => esc(m)).join("<br>")}</div>`}
     <div class="drop" id="drop" style="margin-top:11px">
       Drop an MP3 here, or click to choose<br>
       <span class="tiny">mp3 &middot; m4a &middot; wav &middot; aac &middot; ogg &middot; flac</span>
@@ -1062,7 +1253,7 @@ function renderVoiceRail() {
             <button class="trash" data-delrec="${r.id}" title="Delete this recording">${TRASH}</button>
           </div>
           <div class="tiny muted">${r.duration_s ? `${r.duration_s}s, ` : ""}${r.created_at.slice(0, 10)}</div>
-          <audio controls preload="none" src="/api/recordings/${r.id}/audio"></audio>
+          <audio controls preload="none" src="${B.recordingUrl(r)}"></audio>
           ${r.transcript
             ? `<div class="verbatim">${esc(r.transcript)}</div>
                <div class="tiny muted" style="margin-top:5px">${esc(r.transcript_engine)}</div>
@@ -1149,12 +1340,11 @@ function pollTranscripts() {
 }
 
 async function upload(f) {
-  const fd = new FormData();
-  fd.append("file", f);
   $("#v-err").textContent = "";
-  const r = await fetch(`/api/experiments/${EXP.id}/recordings`, { method: "POST", body: fd });
-  if (!r.ok) { $("#v-err").textContent = (await r.json()).detail || "Upload failed"; return; }
-  EXP = (await r.json()).experiment;
+  let out;
+  try { out = await B.uploadRecording(EXP.id, f); }
+  catch (e) { $("#v-err").textContent = e.message || "Upload failed"; return; }
+  EXP = out.experiment;
   render(); renderRail(); reloadLog();
 }
 
@@ -1201,12 +1391,12 @@ function wireUpload() {
   if (!drop) return;
   const send = async (f) => {
     $("#pdf-err").textContent = "";
-    const fd = new FormData();
-    fd.append("file", f);
     drop.textContent = "reading";
-    const r = await fetch(`/api/projects/${PROJECT.id}/papers/upload`, { method: "POST", body: fd });
+    let ok = true;
+    try { await B.uploadPaper(PROJECT.id, f); }
+    catch (e) { ok = false; $("#pdf-err").textContent = e.message || "Upload failed"; }
     drop.textContent = "Drop a PDF here, or click to choose";
-    if (!r.ok) { $("#pdf-err").textContent = (await r.json()).detail || "Upload failed"; return; }
+    if (!ok) return;
     UPLOADED = await api(`/projects/${PROJECT.id}/papers/uploaded`);
     renderRail();
   };
@@ -1233,8 +1423,8 @@ function renderPapersRail() {
       <div style="margin-top:22px;padding-top:16px;border-top:1px solid var(--rule)">
         <h3>Zotero</h3>
         <div class="tiny muted">${esc(ZSTATUS.detail || "No Zotero library found.")}
-        If you use Zotero, Benchcraft reads it straight off disk. Nothing is uploaded and no
-        account is connected.</div>
+        If you use Zotero, Benchcraft reads it straight off disk through a helper on your Mac.
+        Nothing is uploaded.</div>
       </div></div>`;
     wireUpload();
     return;
@@ -1274,8 +1464,8 @@ function renderPapersRail() {
     <div style="margin-top:22px;padding-top:16px;border-top:1px solid var(--rule)">
       <h3>From the field</h3>
       <p class="tiny muted" style="margin-top:-5px">How other people have handled this. Europe PMC,
-      peer reviewed by default. Your own query, so nothing about your experiment is sent unless
-      you put it there.</p>
+      peer reviewed by default, searched from your Mac alongside your own Zotero library. Your own
+      query, so nothing about your experiment is sent unless you put it there.</p>
       <textarea id="lit-q" rows="2" placeholder="search terms">${esc(LIT.query)}</textarea>
       <label style="margin:7px 0 3px;font-weight:400;font-size:12px">
         <input type="checkbox" id="lit-pp" ${LIT.preprints ? "checked" : ""} style="width:auto">
@@ -1292,6 +1482,12 @@ function renderPapersRail() {
         Nothing matched all your terms, so it dropped
         ${LIT.dropped.map(d => `<strong>${esc(d)}</strong>`).join(", ")} and searched
         <code>${esc(LIT.used)}</code>.</div>` : ""}
+      ${(LIT.library || []).length ? `<h3 style="margin-top:14px">Already in your library</h3>
+        ${LIT.library.map(it => `<div class="paper">
+          <div class="pt" data-open="${esc(it.key)}">${esc(it.title)}</div>
+          <div class="pm">${esc((it.authors || []).join(", "))}${it.date ? `, ${esc(it.date)}` : ""}</div>
+        </div>`).join("")}
+        <h3 style="margin-top:14px">From the field</h3>` : ""}
       <div style="margin-top:10px">
         ${LIT.results.length ? LIT.results.map(r => `
           <div class="paper">
@@ -1342,6 +1538,7 @@ function renderPapersRail() {
         query: LIT.query, include_preprints: LIT.preprints, reviews_only: LIT.reviews,
       });
       LIT.results = out.results;
+      LIT.library = out.library_matches || [];
       LIT.used = out.query_used;
       LIT.dropped = out.dropped;
       LIT.ran = true;
@@ -1365,7 +1562,7 @@ function drawPaper(p) {
     <h2 style="font-size:19px">${esc(it.title)}</h2>
     <div class="small muted">${esc(it.authors.join(", "))}${it.more_authors ? " et al." : ""}
       ${it.date ? `, ${esc(it.date)}` : ""}${it.journal ? `, ${esc(it.journal)}` : ""}</div>
-    ${it.source === "upload" ? `<div class="tiny"><a href="/api/papers/${esc(it.key)}/pdf"
+    ${it.source === "upload" && it.url ? `<div class="tiny"><a href="${esc(it.url)}"
       target="_blank" rel="noopener">open the pdf</a></div>` : ""}
     ${it.doi ? `<div class="tiny"><a href="https://doi.org/${esc(it.doi)}" target="_blank"
       rel="noopener">doi.org/${esc(it.doi)}</a></div>` : ""}
@@ -1392,6 +1589,7 @@ function drawPaper(p) {
         It will not tell you what this means for your experiment. That reading is yours.</div>
       </div>
       <button class="ghost sm" id="p-redigest">Regenerate</button>`
+    : !AI ? `<div class="small muted">Turn on agentic help in the header to have this paper digested.</div>`
     : `<div class="gate">
         <button class="ai" id="p-digest">Digest this paper</button>
         <div class="tiny" style="margin-top:10px;max-width:46ch;margin-inline:auto">
@@ -1479,7 +1677,7 @@ function renderConnRail() {
     renderRail();
   });
   $("#rail").querySelectorAll("[data-ask]").forEach(el => el.onclick = async () => {
-    const q = prompt("What do you want to ask it?");
+    const q = await askText("What do you want to ask it?");
     if (!q) return;
     el.disabled = true;
     try {
@@ -1512,7 +1710,7 @@ function wire(c, ch) {
   $("#main").querySelectorAll("[data-opends]").forEach(el =>
     el.onclick = () => openDataset(+el.dataset.opends));
   $("#main").querySelectorAll("[data-annot]").forEach(el => el.onclick = async () => {
-    const body = prompt("What did you actually do on this step?");
+    const body = await askText("What did you actually do on this step?");
     if (!body) return;
     EXP = await api(`/notes/${el.dataset.annot}/annotations`, "POST", { body });
     render();
@@ -1526,10 +1724,18 @@ function wire(c, ch) {
     render(); refreshRailData();
   });
 
-  const cyc = $("#btn-cycle-inline");
-  if (cyc) cyc.onclick = async () => {
-    EXP = await api(`/experiments/${EXP.id}/mode`, "PUT", { mode: "cycle" });
-    render(); renderStages(); reloadLog();
+  const pick = $("#note-reagent");
+  if (pick) pick.onchange = () => {
+    const r = REAGENTS.find(x => x.id === +pick.value);
+    pick.value = "";
+    if (!r) return;
+    const box = $("#note");
+    const lead = box.value && !/\s$/.test(box.value) ? " " : "";
+    const unit = r.unit || "mL";
+    box.value += `${lead}used  ${unit} of ${r.name}`;
+    const at = box.value.length - (` ${unit} of ${r.name}`).length;
+    box.focus();
+    box.setSelectionRange(at, at);
   };
 
   const note = $("#btn-note");
@@ -1537,11 +1743,12 @@ function wire(c, ch) {
     const body = $("#note").value.trim();
     if (!body) return;
     EXP = await api(`/experiments/${EXP.id}/notes`, "POST", { body });
+    await loadReagents();
     render(); refreshRailData();
   };
 
   const lock = $("#btn-lock");
-  if (lock) lock.onclick = async () => {
+  if (lock) lock.onclick = (async () => {
     try {
       lock.disabled = true;
       const val = (id) => { const el = $(id); return el ? el.value.trim() : ""; };
@@ -1553,22 +1760,101 @@ function wire(c, ch) {
         confidence: $("#f-confidence") ? +$("#f-confidence").value : null,
         disconfirming: val("#f-disconfirming"),
         proposed_next: val("#f-next"),
+        surprise: val("#f-surprise"),
+        particular: val("#f-particular"),
       });
       EXP = out.experiment;
-      render(); renderStages(); renderRail(); reloadLog();
+      render(); renderStages(); renderRail(); reloadLog(); paintChain();
     } catch (e) { lock.disabled = false; $("#lock-err").textContent = e.message; }
+  });
+
+  const advAdd = $("#adv-add");
+  if (advAdd) advAdd.onclick = async () => {
+    try {
+      EXP = await api(`/experiments/${EXP.id}/advice`, "POST", { source_type: $("#adv-src").value, source_name: $("#adv-who").value, said: $("#adv-said").value, their_reason: $("#adv-why").value });
+      render();
+    } catch (e) { $("#adv-err").textContent = e.message; }
+  };
+  $("#main").querySelectorAll("[data-adv]").forEach(b => b.onclick = async () => {
+    const why = $(`[data-advwhy="${b.dataset.adv}"]`);
+    EXP = await api(`/advice/${b.dataset.adv}`, "PUT", { stance: b.dataset.stance, my_reason: why ? why.value : "" }); render();
+  });
+  $("#main").querySelectorAll("[data-advwhy]").forEach(inp => inp.onchange = async () => { EXP = await api(`/advice/${inp.dataset.advwhy}`, "PUT", { my_reason: inp.value }); });
+  $("#main").querySelectorAll("[data-advrm]").forEach(b => b.onclick = async () => {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "click again"; return; }
+    EXP = await api(`/advice/${b.dataset.advrm}`, "DELETE"); render();
+  });
+
+  const figAdd = $("#fig-add");
+  if (figAdd) figAdd.onclick = pickFigure;
+  $("#main").querySelectorAll("[data-figcap]").forEach(el => el.onchange = async () => { EXP = await api(`/figures/${el.dataset.figcap}`, "PUT", { caption: el.value }); });
+  $("#main").querySelectorAll("[data-figrm]").forEach(el => el.onclick = async () => {
+    if (!el.dataset.sure) { el.dataset.sure = "1"; el.textContent = "click again to remove"; return; }
+    EXP = await api(`/figures/${el.dataset.figrm}`, "DELETE"); render();
+  });
+
+  const weigh = async (chId, i, stance) => {
+    const why = $(`[data-why="${chId}:${i}"]`);
+    try { EXP = await api(`/challenges/${chId}/weigh`, "POST", { index: i, stance, reason: why ? why.value : "" }); render(); }
+    catch (e) { const err = $("#second-err"); if (err) err.textContent = e.message; }
+  };
+  $("#main").querySelectorAll("[data-weigh]").forEach(b => b.onclick = () => weigh(+b.dataset.weigh, +b.dataset.i, b.dataset.stance));
+  $("#main").querySelectorAll("[data-why]").forEach(inp => inp.onchange = () => {
+    const [chId, i] = inp.dataset.why.split(":").map(Number);
+    const on = $(`[data-weigh="${chId}"][data-i="${i}"].on`);
+    weigh(chId, i, on ? on.dataset.stance : "unsure");
+  });
+
+  const hist = $("#btn-history");
+  if (hist) hist.onclick = openHistory;
+
+  const cc = $("#claims-card");
+  const reopen = async () => { EXP = await api(`/experiments/${EXP.id}`); render(); };
+  if (cc) wireClaims(cc, { pid: PROJECT.id, experimentId: EXP.id, ask: askText, contacts: CONTACTS, done: reopen });
+  $("#main").querySelectorAll("[data-claimfrom]").forEach(b => b.onclick = async () => {
+    try {
+      if (b.dataset.claimfrom === "reading") {
+        const r = EXP.commitments.find(x => x.id === +b.dataset.cid);
+        await api(`/projects/${PROJECT.id}/claims`, "POST", { experiment_id: EXP.id, text: r.interpretation, basis: "own", rests_on: [{ k: "reading", id: String(r.id), label: `reading ${r.locked_at.slice(0, 10)}` }] });
+      } else {
+        const ch = [...(EXP.early_challenges || []), ...EXP.commitments.flatMap(x => x.challenges)].find(x => x.id === +b.dataset.ch);
+        const x = ch.blind.explanations[+b.dataset.i];
+        await api(`/projects/${PROJECT.id}/claims`, "POST", { experiment_id: EXP.id, text: x.statement, basis: "agent", rests_on: [{ k: "opinion", id: `${ch.id}.${b.dataset.i}`, label: x.label }], from: { challenge_id: ch.id, index: +b.dataset.i } });
+      }
+      await reopen();
+      $("#claims-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) { const err = $("#cl-add-err"); if (err) err.textContent = e.message; }
+  });
+  const addq = $("#btn-addq");
+  if (addq) addq.onclick = async () => {
+    const q = await askText("What question is this entry asking?");
+    if (q) { EXP = await api(`/experiments/${EXP.id}/question`, "PUT", { question: q }); render(); }
   };
 
-  const btnCh = $("#btn-challenge");
-  if (btnCh) btnCh.onclick = async () => {
-    btnCh.disabled = true;
-    btnCh.innerHTML = `${SPIN} thinking against you`;
+  const share = $("#btn-share");
+  if (share) share.onclick = async () => {
+    share.disabled = true; share.textContent = "Sharing…";
     try {
-      EXP = await api(`/commitments/${c.id}/challenge`, "POST");
-      render(); renderStages(); reloadLog();
+      const out = await api(`/experiments/${EXP.id}/share`, "POST");
+      $("#share-msg").innerHTML = out.url ? `<a href="${esc(out.url)}" target="_blank" rel="noopener">Open the Google Doc</a>, then share it from Drive.` : "Saved to your Drive.";
+      EXP = await api(`/experiments/${EXP.id}`);
+    } catch (e) { $("#share-msg").textContent = e.message; }
+    share.disabled = false; share.textContent = "Share to Drive";
+  };
+
+  const second = $("#btn-second");
+  if (second) second.onclick = async () => {
+    second.disabled = true;
+    second.innerHTML = `${SPIN} reading this entry`;
+    const latest = EXP.commitments[EXP.commitments.length - 1];
+    try {
+      EXP = latest && !latest.challenges.length
+        ? await api(`/commitments/${latest.id}/challenge`, "POST")
+        : await api(`/experiments/${EXP.id}/challenge`, "POST");
+      render(); paintChain();
     } catch (e) {
-      btnCh.disabled = false; btnCh.textContent = "Now let it be challenged";
-      $("#ch-err").textContent = e.message;
+      second.disabled = false; second.textContent = "Get a second opinion";
+      $("#second-err").textContent = e.message;
     }
   };
 
@@ -1633,10 +1919,6 @@ function renderNewExperiment(parentId) {
     <label>What question is this asking?
       <span class="hint">The question, not the technique.</span></label>
     <textarea id="n-question" rows="2"></textarea>
-    <label style="margin-top:16px">
-      <input type="checkbox" id="n-cycle" style="width:auto"> Put this through the cycle
-      <span class="hint">Leave off for a plain notebook entry. You can turn it on later.</span>
-    </label>
     ${FOLDERS.length ? `<label>Folder</label>
       <select id="n-folder"><option value="">Unfiled</option>
         ${FOLDERS.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}
@@ -1660,6 +1942,7 @@ function renderNewExperiment(parentId) {
       <div class="tpl ${t.id === (CTX_TPL || "blank") ? "on" : ""}" data-tpl="${t.id}">
         <div class="n">${esc(t.name)}</div>
         <div class="w">${esc(t.who)}</div>
+        ${t.caution ? `<div class="tiny" style="color:var(--amber);margin-top:3px">${esc(t.caution)}</div>` : ""}
       </div>`).join("");
     $("#tpl-list").querySelectorAll("[data-tpl]").forEach(el => el.onclick = () => {
       CTX_TPL = el.dataset.tpl;
@@ -1704,7 +1987,7 @@ function renderNewExperiment(parentId) {
       context: Object.fromEntries(CTX.filter(([k, v]) => k.trim() && v.trim())),
       parent_experiment_id: parentId || null,
       folder_id: fsel && fsel.value ? +fsel.value : null,
-      mode: $("#n-cycle").checked ? "cycle" : "notebook",
+      mode: "notebook",
       template: CTX_TPL,
     });
     EXP = created;
@@ -1724,13 +2007,13 @@ $("#btn-new").onclick = () => renderNewExperiment();
 $("#btn-pen").onclick = () => {
   if (!EXP) return;
   PEN.open = !PEN.open;
-  $("#btn-pen").classList.toggle("ai", PEN.open);
+  $("#btn-pen").classList.toggle("on", PEN.open);
   render();
   if (PEN.open) $("#pad").scrollIntoView({ behavior: "smooth", block: "center" });
 };
 
 $("#btn-folder").onclick = async () => {
-  const name = prompt("Folder name, for example a protocol you run repeatedly:");
+  const name = await askText("Folder name, for example a protocol you run repeatedly:");
   if (!name) return;
   FOLDERS = await api(`/projects/${PROJECT.id}/folders`, "POST", { name });
   renderLog();
@@ -1744,7 +2027,20 @@ $("#btn-brief").onclick = async () => {
     const { markdown } = await api(`/projects/${PROJECT.id}/brief`);
     $("#modal-body").innerHTML = `<h2>Supervisor brief</h2>
       <p class="small muted">Compiled from what you wrote. No claim here is new.</p>
-      <div class="brief">${esc(markdown).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")}</div>`;
+      <div class="brief">${esc(markdown).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")}</div>
+      <div class="row" style="margin-top:14px;flex-wrap:wrap">
+        <button id="brief-drive">Save to Google Drive</button>
+        <button class="ghost" id="brief-slides">Make slides</button>
+        <span class="tiny muted" id="brief-msg"></span>
+      </div>`;
+    $("#brief-drive").onclick = async () => {
+      $("#brief-msg").textContent = "Saving…";
+      try {
+        const out = await api(`/projects/${PROJECT.id}/brief/to_drive`, "POST", { markdown });
+        $("#brief-msg").innerHTML = out.url ? `Saved. <a href="${esc(out.url)}" target="_blank" rel="noopener">Open in Google Docs</a>` : "Saved to your Drive.";
+      } catch (e) { $("#brief-msg").textContent = e.message; }
+    };
+    $("#brief-slides").onclick = () => openSlides(PROJECT, EXP, FOLDERS, AI);
   } catch (e) {
     $("#modal-body").innerHTML = `<h2>Supervisor brief</h2><div class="err">${esc(e.message)}</div>`;
   }
@@ -1803,6 +2099,7 @@ $("#btn-graph").onclick = async () => {
 };
 
 let REAGENTS = [];
+let CONTACTS = [], QUESTIONS = [];
 
 function pctLeft(r) {
   if (!r.amount_total || r.amount_left == null) return null;
@@ -1818,8 +2115,8 @@ async function openBench() {
     <p class="small muted">What you have, what is in it, where you left it, and how much is
     left. Low stock is arithmetic, not a guess.</p>
 
-    ${restock.length ? `<div class="card" style="background:#fdf8ef;border-color:#eadfc6">
-      <h3 style="color:#8a6a35">Tell the lab manager</h3>
+    ${restock.length ? `<div class="card" style="background:var(--amber-soft);border-color:var(--amber-line)">
+      <h3 style="color:var(--amber)">Tell the lab manager</h3>
       ${restock.map(r => `<div class="small" style="margin-bottom:5px">
         <strong>${esc(r.name)}</strong>
         ${r.status === "out" ? "is out" : `is down to ${r.amount_left}${esc(r.unit)}`}
@@ -1854,8 +2151,8 @@ async function openBench() {
     const text = restock.map(r =>
       `${r.name}${r.lot ? ` (lot ${r.lot})` : ""}: ${r.status === "out" ? "out" : `${r.amount_left}${r.unit} left`}`
       + `${r.supplier ? `, ${r.supplier} ${r.catalogue}` : ""}`).join("\n");
-    await navigator.clipboard.writeText(text);
-    $("#copied").textContent = "copied";
+    try { await navigator.clipboard.writeText(text); $("#copied").textContent = "copied"; }
+    catch { $("#copied").textContent = "copy did not work here; select the list by hand"; }
   };
   $("#modal-body").querySelectorAll("[data-reagent]").forEach(el =>
     el.onclick = () => openReagent(+el.dataset.reagent));
@@ -2016,6 +2313,17 @@ function reagentForm(r) {
 }
 
 $("#btn-bench").onclick = openBench;
+$("#btn-freezer").onclick = () => { modal.classList.add("wide"); openFreezer(PROJECT.id, TODO_ON ? null : EXP, async () => { if (EXP && !TODO_ON) { EXP = await api(`/experiments/${EXP.id}`); } }); };
+$("#btn-slides").onclick = () => openSlides(PROJECT, TODO_ON ? null : EXP, FOLDERS, AI);
+modal.addEventListener("close", () => {
+  if (PROJECT) loadReagents();
+  modal.classList.remove("wide");
+  if (EXP && !TODO_ON && $("#main .card")) {
+    const typing = document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName) && $("#main").contains(document.activeElement);
+    const hasDraft = [...$("#main").querySelectorAll("textarea")].some(t => t.value.trim());
+    if (!typing && !hasDraft) render();
+  }
+});
 
 let TEMPLATES = [], CALC = { kind: "dilution", result: null };
 
@@ -2123,4 +2431,293 @@ document.querySelectorAll("#panebar .tab").forEach(t =>
 NARROW.addEventListener("change", () => showPane(NARROW.matches ? "center" : "left"));
 if (NARROW.matches) showPane("center");
 
-boot();
+// Everything that happened to this entry, oldest first, including what was removed.
+async function openHistory() {
+  modal.classList.remove("wide");
+  const rows = await api(`/experiments/${EXP.id}/history`);
+  $("#modal-body").innerHTML = `<h2>History</h2><p class="small muted">${esc(EXP.title)}. Every note, reading, opinion and file, with what was removed and when. Nothing here can be edited.</p>
+    <div class="hist">${rows.map(r => `<div class="hrow ${r.kind}"><span class="hdate">${esc(r.at.slice(0, 16).replace("T", " "))}</span>
+      <span class="hwhat">${esc(r.what)}</span>${r.detail ? `<span class="hdetail">${esc(r.detail.slice(0, 220))}</span>` : ""}</div>`).join("")}</div>`;
+  modal.showModal();
+}
+
+// Search the whole notebook; entries open in place, other things open their tool.
+function openSearch() {
+  modal.classList.remove("wide");
+  $("#modal-body").innerHTML = `<h2>Search</h2>
+    <input id="sr-q" placeholder="a line, a lot number, a phrase from a note" autocomplete="off">
+    <div id="sr-out" class="sr-out"></div>`;
+  modal.showModal();
+  const q = $("#sr-q");
+  let t = null;
+  q.oninput = () => { clearTimeout(t); t = setTimeout(run, 150); };
+  q.focus();
+  async function run() {
+    const res = await api(`/projects/${PROJECT.id}/search?q=${encodeURIComponent(q.value)}`);
+    $("#sr-out").innerHTML = q.value.trim().length < 2 ? "" : res.length ? res.map((r, i) => `<button class="sr" data-i="${i}">
+      <span class="pill">${esc(r.kind)}</span><span class="sr-t">${esc(r.title)}</span><span class="sr-s">${esc(r.snippet)}</span></button>`).join("")
+      : `<p class="small muted">Nothing matches.</p>`;
+    $("#sr-out").querySelectorAll("[data-i]").forEach(b => b.onclick = async () => {
+      const r = res[+b.dataset.i];
+      modal.close();
+      if (r.experiment_id) { await setPage("notebook"); await openExperiment(r.experiment_id); return; }
+      if (r.tool === "bench") return openBench();
+      if (r.tool === "freezer") return $("#btn-freezer").click();
+      if (r.tool === "todo") return setPage("todo");
+      if (r.tool === "glossary") { TAB = "ref"; renderRail(); }
+    });
+  }
+}
+
+// The week, compiled straight from the record, for supervision or your own Friday look back.
+async function openWeek() {
+  modal.classList.add("wide");
+  const w = await api(`/projects/${PROJECT.id}/week`);
+  const text = weekText(w);
+  $("#modal-body").innerHTML = `<h2>The week</h2><p class="small muted">${esc(w.from)} to ${esc(w.to)}. Compiled from your record; nothing is written for you.</p>
+    <div class="week">
+      ${sec("Entries you worked on", w.entries.map(e => `<li><button class="link" data-wexp="${e.experiment_id}">${esc(e.title)}</button> <span class="tiny muted">${esc([...new Set(e.did)].join(", "))}</span></li>`))}
+      ${sec("Readings", w.readings.map(r => `<li><strong>${esc(r.title)}</strong>: ${esc(r.interpretation)}${r.confidence != null ? ` <span class="tiny muted">${r.confidence}/100</span>` : ""}${r.surprise ? `<div class="tiny">surprised by: ${esc(r.surprise)}</div>` : ""}</li>`))}
+      ${sec("How things turned out", w.outcomes.map(o => `<li><strong>${esc(o.title)}</strong>: ${esc(o.verdict)}${o.confidence != null ? `, you had said ${o.confidence}/100` : ""}${o.notes ? `. ${esc(o.notes)}` : ""}</li>`))}
+      ${sec("Advice you weighed", w.advice.map(a => `<li>${esc(a.source)}: ${esc(a.said)}${a.stance ? ` <span class="tiny muted">${esc(a.stance)}${a.my_reason ? `, because ${esc(a.my_reason)}` : ""}</span>` : ""}</li>`))}
+      ${sec("Used", w.reagents.map(r => `<li>${esc(r.name)}${r.amount ? `, ${+r.amount.toFixed(3)} ${esc(r.unit)}` : ""} <span class="tiny muted">${r.n} time${r.n === 1 ? "" : "s"}</span></li>`).concat(w.cells.map(c => `<li>${esc(c.line)} ${esc(c.type)}${c.passage ? ` P${esc(c.passage)}` : ""}</li>`)))}
+      ${sec("Done", w.done.map(d => `<li>${esc(d)}</li>`))}
+      ${sec("Next, as you wrote it", w.next.map(n => `<li><strong>${esc(n.title)}</strong>: ${esc(n.step)}</li>`))}
+    </div>
+    <div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="ghost" id="wk-copy">Copy as text</button><button class="ghost" id="wk-drive">Save to Google Drive</button><span class="tiny muted" id="wk-msg"></span></div>`;
+  modal.showModal();
+  $("#modal-body").querySelectorAll("[data-wexp]").forEach(b => b.onclick = async () => { modal.close(); await setPage("notebook"); await openExperiment(+b.dataset.wexp); });
+  $("#wk-copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("#wk-msg").textContent = "copied"; } catch { $("#wk-msg").textContent = "copy did not work here"; } };
+  $("#wk-drive").onclick = async () => {
+    $("#wk-msg").textContent = "saving…";
+    try { const out = await api(`/projects/${PROJECT.id}/brief/to_drive`, "POST", { markdown: text }); $("#wk-msg").innerHTML = out.url ? `<a href="${esc(out.url)}" target="_blank" rel="noopener">Open in Google Docs</a>` : "saved"; }
+    catch (e) { $("#wk-msg").textContent = e.message; }
+  };
+  function sec(title, items) { return `<section><h3>${title}</h3>${items.length ? `<ul class="wk">${items.join("")}</ul>` : `<p class="tiny muted">Nothing this week.</p>`}</section>`; }
+}
+function weekText(w) {
+  const L = [`# The week, ${w.from} to ${w.to}`, ""];
+  const part = (t, xs) => { if (xs.length) L.push(`## ${t}`, "", ...xs.map(x => `- ${x}`), ""); };
+  part("Entries", w.entries.map(e => `${e.title} (${[...new Set(e.did)].join(", ")})`));
+  part("Readings", w.readings.map(r => `${r.title}: ${r.interpretation}${r.confidence != null ? ` (${r.confidence}/100)` : ""}${r.surprise ? `. Surprised by: ${r.surprise}` : ""}`));
+  part("How things turned out", w.outcomes.map(o => `${o.title}: ${o.verdict}${o.notes ? `. ${o.notes}` : ""}`));
+  part("Advice weighed", w.advice.map(a => `${a.source}: ${a.said}${a.stance ? ` (${a.stance}${a.my_reason ? `, because ${a.my_reason}` : ""})` : ""}`));
+  part("Used", w.reagents.map(r => `${r.name}${r.amount ? `, ${+r.amount.toFixed(3)} ${r.unit}` : ""}`).concat(w.cells.map(c => `${c.line} ${c.type}${c.passage ? ` P${c.passage}` : ""}`)));
+  part("Done", w.done);
+  part("Next", w.next.map(n => `${n.title}: ${n.step}`));
+  return L.join("\n");
+}
+
+// A short first-run setup: who you are, what you want to get better at, and how much help you want.
+const GOALS = [
+  ["confounders", "Spotting confounders and missing controls"],
+  ["calibration", "Knowing how sure to be"],
+  ["record", "Keeping a record someone could follow"],
+  ["weighing", "Weighing advice on its reasons"],
+  ["writing", "Turning work into writing and slides"],
+  ["standing", "Being able to answer for what I claim"],
+];
+function welcome(settings) {
+  const pr = settings.profile || {};
+  modal.classList.remove("wide");
+  $("#modal-body").innerHTML = `<h2>Welcome to Benchcraft</h2>
+    <p class="small muted">A notebook for wet and dry lab work that helps you think, not just record. A few questions so it fits how you work. You can change any of this later.</p>
+    <div class="ctx-row" style="grid-template-columns:1fr 1fr 1fr">
+      <div><label>You are</label><select id="w-role">${["PhD student", "Postdoc", "Research technician", "PI", "Undergraduate", "Other"].map(r => `<option ${pr.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></div>
+      <div><label>Your work is</label><select id="w-lab">${["wet lab", "dry lab", "both"].map(r => `<option ${pr.lab === r ? "selected" : ""}>${r}</option>`).join("")}</select></div>
+      <div><label>Years in research</label><input id="w-years" type="number" min="0" value="${esc(pr.years ?? "")}"></div>
+    </div>
+    <label>What you are working on <span class="hint">A line is plenty.</span></label><input id="w-what" value="${esc(pr.what || "")}">
+    <label>What you want to get better at</label>
+    <div class="goals">${GOALS.map(([k, l]) => `<label class="row" style="margin:3px 0;font-weight:400"><input type="checkbox" data-goal="${k}" ${(pr.goals || []).includes(k) ? "checked" : ""} style="width:auto"> ${l}</label>`).join("")}</div>
+    <label>How you like to write things down</label>
+    <label class="row" style="margin:3px 0;font-weight:400"><input type="checkbox" id="w-guided" ${PREFS.guided ? "checked" : ""} style="width:auto"> Prompt me with questions when I write a reading</label>
+    <label class="row" style="margin:3px 0;font-weight:400"><input type="checkbox" id="w-conf" ${PREFS.confidence ? "checked" : ""} style="width:auto"> Ask how sure I am</label>
+    <label class="row" style="margin:3px 0;font-weight:400"><input type="checkbox" id="w-ai" ${AI ? "checked" : ""} style="width:auto"> Turn on agentic help: second opinions, definitions, digests, briefs and slides</label>
+    <div class="row" style="margin-top:16px;flex-wrap:wrap">
+      <button id="w-go">Start my notebook</button>
+      <button class="ghost" id="w-example">Start, and add an example project to explore</button>
+    </div>
+    <div class="err" id="w-err"></div>`;
+  modal.showModal();
+  const save = async () => {
+    const profile = { role: $("#w-role").value, lab: $("#w-lab").value, years: $("#w-years").value, what: $("#w-what").value.trim(),
+      goals: [...document.querySelectorAll("[data-goal]")].filter(x => x.checked).map(x => x.dataset.goal) };
+    setPref("guided", $("#w-guided").checked); setPref("confidence", $("#w-conf").checked);
+    AI = $("#w-ai").checked;
+    await api("/settings", "PUT", { profile, onboarded: true, ai: AI });
+    paintAi();
+  };
+  $("#w-go").onclick = async () => { await save(); modal.close(); if (EXP) render(); };
+  $("#w-example").onclick = async () => {
+    $("#w-example").disabled = true;
+    try {
+      await save();
+      await B.loadExample();
+      const projects = await api("/projects");
+      PROJECT = projects.find(p => p.example) || projects[0];
+      EXP = null; modal.close(); await refreshList();
+    } catch (e) { $("#w-example").disabled = false; $("#w-err").textContent = e.message; }
+  };
+}
+
+// Agentic help is opt-in; when it is on, nothing waits for a locked view.
+function paintAi() {
+  const b = $("#btn-ai");
+  b.classList.toggle("ai-on", AI);
+  b.setAttribute("aria-pressed", String(AI));
+  b.title = AI ? "Agentic help is on" : "Agentic help is off";
+  $("#btn-brief").hidden = !AI;
+}
+$("#btn-ai").onclick = async () => {
+  AI = !!(await api("/settings", "PUT", { ai: !AI })).ai;
+  paintAi();
+  if (EXP) render();
+  renderRail();
+};
+
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-close]");
+  if (c) c.closest("dialog").close();
+});
+
+// Shows whether the locked record still checks out, link by link.
+async function paintChain() {
+  const el = $("#chain");
+  const broken = await B.chainCheck();
+  el.classList.toggle("broken", !!broken);
+  el.textContent = broken ? `record altered at #${broken.at.seq}` : "";
+  el.title = broken ? broken.why : "";
+  const m = B.status();
+  $("#where").textContent = m.mode === "local" ? "saved in this browser only" : m.error ? `sync problem: ${m.error}` : m.full ? "storage list is full" : "";
+}
+
+// Today and To-do take the whole width; the notebook comes back as it was left.
+let TODO_ON = false, PAGE = "notebook";
+async function setPage(page) {
+  PAGE = page;
+  TODO_ON = page !== "notebook";
+  $("#todoview").hidden = !TODO_ON;
+  $(".wrap").hidden = TODO_ON;
+  $("#panebar").classList.toggle("off", TODO_ON);
+  $("#stages").hidden = TODO_ON;
+  $("#crumb-page").textContent = { notebook: "Notebook", today: "Today", todo: "To-do" }[page];
+  $("#now-title").hidden = TODO_ON;
+  document.body.dataset.page = page;
+  for (const [id, p] of [["#pg-notebook", "notebook"], ["#pg-today", "today"], ["#btn-todo", "todo"]]) {
+    $(id).classList.toggle("on", p === page);
+    $(id).toggleAttribute("aria-current", p === page);
+  }
+  $("#btn-pen").hidden = TODO_ON;
+  const toEntry = async (id) => { await setPage("notebook"); await openExperiment(id); };
+  if (page === "todo") await showTodos($("#todoview"), PROJECT.id, toEntry);
+  if (page === "today") await showToday($("#todoview"), PROJECT.id, toEntry, (tool) => {
+    if (tool === "todo") return setPage("todo");
+    if (tool === "bench") return $("#btn-bench").click();
+    if (tool === "freezer") return $("#btn-freezer").click();
+    if (tool.startsWith("claims")) return openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, tab: tool === "claims-questions" ? "questions" : "claims" });
+    return openLab(PROJECT.id, null, tool === "lab-bookings" ? "bookings" : undefined);
+  });
+}
+const setTodo = (on) => setPage(on ? "todo" : "notebook");
+$("#btn-todo").onclick = () => setPage("todo");
+$("#pg-notebook").onclick = () => setPage("notebook");
+$("#pg-today").onclick = () => setPage("today");
+$("#btn-lab").onclick = () => openLab(PROJECT.id, TODO_ON ? null : EXP);
+$("#btn-claims").onclick = () => openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: async (id) => { await setPage("notebook"); await openExperiment(id); } });
+$("#btn-week").onclick = openWeek;
+
+// Settings: where the AI comes from, and how the app looks. Onboarding will grow from here.
+async function openSettings() {
+  const theme = window.BenchShell?.theme() || "";
+  const key = platform.apiKey();
+  $("#modal-body").innerHTML = `<h2>Settings</h2>
+    <p class="small muted">These stay in this browser.</p>
+    <section class="set-sec">
+      <h3>AI</h3>
+      <p class="small" id="set-ai">${SPIN} checking</p>
+      <label for="set-key">Your Anthropic API key</label>
+      <div class="row">
+        <input id="set-key" type="password" autocomplete="off" spellcheck="false" placeholder="${key ? "saved; paste a new one to replace it" : "sk-ant-…"}">
+        <button id="set-key-save">Save</button>
+        ${key ? `<button class="ghost" id="set-key-remove">Remove</button>` : ""}
+      </div>
+      <p class="tiny muted" style="margin-top:6px">Optional. With a key, model calls go to your own Anthropic account. It is kept in this browser and sent with each call, never stored on the server.</p>
+      <div class="err" id="set-err"></div>
+    </section>
+    <section class="set-sec">
+      <h3>Appearance</h3>
+      <div class="row" role="radiogroup" aria-label="Theme">
+        ${[["", "Match system"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button class="chip ${theme === v ? "on" : ""}" role="radio" aria-checked="${theme === v}" data-theme-pick="${v}">${l}</button>`).join("")}
+      </div>
+    </section>`;
+  modal.showModal();
+  const st = await platform.aiStatus();
+  const el = $("#set-ai");
+  if (el) el.innerHTML = st.ready ? `Model calls use <strong>${esc(st.source)}</strong>.` : `No model is set up yet. Add a key below to use the second opinions, definitions, digests and briefs.`;
+  $("#set-key-save").onclick = () => {
+    const v = $("#set-key").value.trim();
+    if (!v) { $("#set-err").textContent = "Paste a key first."; return; }
+    if (!/^sk-ant-/.test(v)) { $("#set-err").textContent = "That does not look like an Anthropic API key; they start with sk-ant-."; return; }
+    platform.setApiKey(v); openSettings();
+  };
+  const rm = $("#set-key-remove");
+  if (rm) rm.onclick = () => { platform.setApiKey(""); openSettings(); };
+  $("#modal-body").querySelectorAll("[data-theme-pick]").forEach(b => b.onclick = () => { window.BenchShell?.setTheme(b.dataset.themePick); openSettings(); });
+}
+$("#btn-settings").onclick = openSettings;
+
+// Everything above, reachable from the command palette (DESIGN.md: keyboard first, never keyboard only).
+const click = (id) => () => $(id).click();
+const onEntry = () => PAGE === "notebook" && !!EXP;
+window.BenchShell?.init({
+  commands: [
+    { id: "go.today", title: "Go to Today", group: "Go to", icon: "sun", keys: ["G", "T"], seq: "gt", run: () => setPage("today") },
+    { id: "go.notebook", title: "Go to Notebook", group: "Go to", icon: "book-open", keys: ["G", "N"], seq: "gn", run: () => setPage("notebook") },
+    { id: "go.todo", title: "Go to To-do", group: "Go to", icon: "list-todo", keys: ["G", "D"], seq: "gd", run: () => setPage("todo") },
+    { id: "entry.new", title: "New entry", group: "Notebook", icon: "plus", keys: ["C"], key: "c", keywords: "create experiment",
+      run: async () => { if (PAGE !== "notebook") await setPage("notebook"); renderNewExperiment(); } },
+    { id: "folder.new", title: "New folder", group: "Notebook", icon: "folder-plus", keywords: "protocol", run: click("#btn-folder") },
+    { id: "entry.history", title: "History of this entry", group: "Notebook", icon: "history", when: onEntry, run: openHistory },
+    { id: "entry.pen", title: "Draw with the pen", group: "Notebook", icon: "pen-line", keywords: "ink sketch", when: onEntry, run: click("#btn-pen") },
+    { id: "tool.calc", title: "Calculator", group: "Tools", icon: "calculator", keywords: "molarity dilution", keepPage: true, run: click("#btn-calc") },
+    { id: "tool.bench", title: "Bench", group: "Tools", icon: "test-tubes", keywords: "reagents shelf stock", keepPage: true, run: click("#btn-bench") },
+    { id: "tool.freezer", title: "Freezer", group: "Tools", icon: "snowflake", keywords: "boxes samples", keepPage: true, run: click("#btn-freezer") },
+    { id: "tool.lab", title: "Lab", group: "Tools", icon: "microscope", keywords: "bookings admin labels", keepPage: true, run: click("#btn-lab") },
+    { id: "tool.claims", title: "Claims", group: "Tools", icon: "shield-check", keepPage: true, run: click("#btn-claims") },
+    { id: "tool.brief", title: "Supervisor brief", group: "Tools", icon: "file-text", when: () => AI, keepPage: true, run: click("#btn-brief") },
+    { id: "tool.week", title: "The week", group: "Tools", icon: "calendar-range", keywords: "summary friday", keepPage: true, run: click("#btn-week") },
+    { id: "tool.slides", title: "Slides", group: "Tools", icon: "presentation", keywords: "deck lab meeting", keepPage: true, run: click("#btn-slides") },
+    { id: "tool.graph", title: "Graph", group: "Tools", icon: "git-fork", keywords: "decision tree map", keepPage: true, run: click("#btn-graph") },
+    { id: "settings", title: "Settings", group: "Settings", icon: "settings", keywords: "api key theme appearance", keepPage: true, run: click("#btn-settings") },
+    { id: "ai.toggle", title: "Turn agentic help on or off", group: "Settings", icon: "sparkles", keepPage: true, run: click("#btn-ai") },
+  ],
+  // Entries by title first, then the notebook-wide search.
+  search: async (q) => {
+    const ql = q.toLowerCase();
+    const entries = LOG.filter(e => e.title.toLowerCase().includes(ql)).slice(0, 6).map(e => ({
+      group: "Entries", title: e.title, sub: e.created_at.slice(0, 10), icon: "file",
+      run: async () => { await setPage("notebook"); await openExperiment(e.id); },
+    }));
+    const seen = new Set(entries.map(e => e.title));
+    const res = await api(`/projects/${PROJECT.id}/search?q=${encodeURIComponent(q)}`);
+    const found = res.filter(r => !(r.experiment_id && seen.has(r.title))).slice(0, 12).map(r => ({
+      group: "In the notebook", title: r.title, sub: `${r.kind} · ${r.snippet || ""}`, icon: "text-search",
+      run: async () => {
+        if (r.experiment_id) { await setPage("notebook"); await openExperiment(r.experiment_id); return; }
+        if (r.tool === "bench") return openBench();
+        if (r.tool === "freezer") return $("#btn-freezer").click();
+        if (r.tool === "todo") return setPage("todo");
+        if (r.tool === "glossary") { TAB = "ref"; renderRail(); }
+      },
+    }));
+    return entries.concat(found);
+  },
+});
+
+B.init().then(async () => {
+  paintChain();
+  await boot();
+  if (location.hash === "#todo") setPage("todo");
+  else if (location.hash === "#today") setPage("today");
+});
