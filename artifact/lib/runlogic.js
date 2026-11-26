@@ -346,57 +346,89 @@ const slug = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[^a
 const yq = (s) => JSON.stringify(String(s ?? ""));
 const uniq = (base, taken) => { let id = base, i = 2; while (taken.has(id)) id = `${base}_${i++}`; taken.add(id); return id; };
 
-// Each run sheet variable becomes a decision, each value an option, each run a universe.
-export function astraYaml({ label, description, runs }) {
+// Each run sheet variable becomes a decision, each value an option, each run a universe file,
+// and each confirmed cause a finding. Written to the format the astra CLI (0.2) validates.
+const iso = (t) => { const d = new Date(String(t || "").replace(" ", "T")); return Number.isNaN(+d) ? new Date(0).toISOString().replace(".000", "") : d.toISOString().replace(".000", ""); };
+const NOT_RECORDED = "not_recorded";
+// The astra-spec version these files are checked against with the astra CLI 0.2.18.
+export const ASTRA_SPEC_VERSION = "0.0.14";
+const csvCell = (v) => { const t = String(v ?? ""); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+
+export function astraFiles({ name, description, runs }) {
   const decisions = new Map();
   const dIds = new Set();
   for (const r of runs) for (const [k, v] of Object.entries(r.context || {})) {
     if (!String(v || "").trim()) continue;
     const ck = canonKey(k);
-    if (!decisions.has(ck)) decisions.set(ck, { id: uniq(/^[a-z]/.test(slug(ck)) ? slug(ck) : `d_${slug(ck)}`, dIds), label: ck, options: new Map(), oIds: new Set() });
+    if (!decisions.has(ck)) decisions.set(ck, { id: uniq(/^[a-z]/.test(slug(ck)) ? slug(ck) : `d_${slug(ck)}`, dIds), label: ck, options: new Map(), oIds: new Set([NOT_RECORDED]) });
     const d = decisions.get(ck);
     const key = norm(v);
     if (!d.options.has(key)) {
-      const s = slug(v);
-      d.options.set(key, { id: uniq(/^[a-z]/.test(s) ? s : `${d.id}_${s}`, d.oIds), label: String(v).trim() });
+      const sl = slug(v);
+      d.options.set(key, { id: uniq(/^[a-z]/.test(sl) ? sl : `${d.id}_${sl}`, d.oIds), label: String(v).trim() });
     }
   }
-  const causeOf = new Map(runs.filter((r) => r.cause).map((r) => [r.id, r.cause.text]));
-  const uIds = new Set();
-  const uid = new Map(runs.map((r) => [r.id, uniq(/^[a-z]/.test(slug(r.title)) ? slug(r.title) : `run_${slug(r.title)}`, uIds)]));
-  const L = [`spec_version: "0.1.0"`, `label: ${yq(label)}`];
-  if (description) L.push(`description: ${yq(description)}`);
-  L.push("tags:", "  - benchcraft", "  - wet_lab");
+  const valueOf = (r, d) => { const hit = Object.entries(r.context || {}).find(([k, v]) => canonKey(k) === d.label && String(v || "").trim()); return hit ? d.options.get(norm(hit[1])).id : NOT_RECORDED; };
+  const causeOf = new Map(runs.filter((r) => r.cause).map((r) => [r.id, r.cause]));
   // A cause implicates a decision when it names the variable, or that run's value for it.
   const implicates = (r, d) => {
-    const cause = ` ${norm(causeOf.get(r.id)).replace(/[^a-z0-9.%]+/g, " ")} `;
+    const cause = ` ${norm(causeOf.get(r.id).text).replace(/[^a-z0-9.%]+/g, " ")} `;
     return Object.entries(r.context || {}).some(([k, v]) => canonKey(k) === d.label
       && (cause.includes(` ${norm(k)} `) || cause.includes(` ${norm(d.label)} `) || (norm(v).length >= 2 && cause.includes(` ${norm(v)} `))));
   };
-  if (decisions.size) {
+  const uIds = new Set();
+  const uid = new Map(runs.map((r) => [r.id, uniq(/^[a-z]/.test(slug(r.title)) ? slug(r.title) : `run_${slug(r.title)}`, uIds)]));
+  const worked = [...runs].reverse().find((r) => (r.outcome || {}).status === "worked");
+
+  const L = [`version: "${ASTRA_SPEC_VERSION}"`, `name: ${yq(name)}`];
+  if (description) L.push(`description: ${yq(description)}`);
+  L.push("tags:", "  - benchcraft", "  - wet_lab");
+  const dlist = [...decisions.values()];
+  L.push("", "inputs:", "  - id: run_record", "    type: data", "    source: data/runs.csv",
+    `    description: ${yq("One row per run: its run sheet, how it went, and the cause once found, as recorded in Benchcraft.")}`);
+  L.push("", "outputs:", "  - id: run_readout", "    type: data", "    format: csv", "    inputs:", "      - run_record",
+    `    description: ${yq("What each run read out, as recorded in its Benchcraft entry. Benchcraft records runs; it does not execute them, so there is no recipe.")}`);
+  if (dlist.length) { L.push("    decisions:"); for (const d of dlist) L.push(`      - ${d.id}`); }
+  if (dlist.length) {
     L.push("", "decisions:");
-    for (const d of decisions.values()) {
+    for (const d of dlist) {
       const caused = runs.filter((r) => causeOf.has(r.id) && implicates(r, d));
-      L.push(`  ${d.id}:`, `    label: ${yq(d.label)}`);
-      if (caused.length) L.push(`    rationale: ${yq(`Named in the confirmed cause of ${caused.map((r) => r.title).join(", ")}.`)}`);
-      L.push("    options:");
+      const missing = runs.some((r) => valueOf(r, d) === NOT_RECORDED);
+      const counts = new Map();
+      for (const r of runs) { const o = valueOf(r, d); counts.set(o, (counts.get(o) || 0) + 1); }
+      const dflt = (worked && valueOf(worked, d) !== NOT_RECORDED && valueOf(worked, d)) || [...counts.entries()].filter(([o]) => o !== NOT_RECORDED).sort((x, y) => y[1] - x[1])[0][0];
+      L.push(`  ${d.id}:`, `    label: ${yq(d.label)}`,
+        `    rationale: ${yq(caused.length ? `Named in the confirmed cause of ${caused.map((r) => r.title).join(", ")}.` : "Recorded on the run sheet; it can change from run to run.")}`,
+        `    default: ${dflt}`, "    options:");
       for (const o of d.options.values()) L.push(`      ${o.id}:`, `        label: ${yq(o.label)}`);
+      if (missing) L.push(`      ${NOT_RECORDED}:`, `        label: "not recorded"`, `        description: ${yq("The run sheet left this blank for the run. A blank is worth knowing when a run fails.")}`);
     }
   }
-  if (runs.length) {
-    L.push("", "universes:");
-    for (const r of runs) {
-      const st = (r.outcome || {}).status;
-      const desc = [`Run of ${day(r.created_at)}`, st ? `outcome: ${st}` : "", causeOf.has(r.id) ? `cause: ${causeOf.get(r.id)}` : ""].filter(Boolean).join("; ");
-      L.push(`  ${uid.get(r.id)}:`, `    label: ${yq(r.title)}`, `    description: ${yq(desc)}`);
-      if (r.parent_experiment_id && uid.has(r.parent_experiment_id)) L.push(`    derived_from: ${uid.get(r.parent_experiment_id)}`);
-      const seen = new Set();
-      const picks = Object.entries(r.context || {}).filter(([k, v]) => String(v || "").trim() && !seen.has(canonKey(k)) && seen.add(canonKey(k)));
-      if (picks.length) {
-        L.push("    decisions:");
-        for (const [k, v] of picks) { const d = decisions.get(canonKey(k)); L.push(`      ${d.id}: ${d.options.get(norm(v)).id}`); }
-      }
+  const causes = runs.filter((r) => causeOf.has(r.id));
+  if (causes.length) {
+    L.push("", "findings:");
+    for (const r of causes) {
+      const c = causeOf.get(r.id), u = uid.get(r.id);
+      const named = (c.suspect_ids || []).map((id) => (r.suspects || []).find((x) => x.id === id)).filter(Boolean);
+      const who = named.length ? `Named beforehand by ${[...new Set(named.map((x) => (x.by === "agent" ? `the agent${x.rank ? ` (number ${x.rank} on its list)` : ""}` : "the researcher")))].join(" and ")}.` : "Nobody suspected it beforehand.";
+      L.push(`  cause_${u}:`, `    label: ${yq(`Cause in ${r.title}`)}`,
+        `    claim: ${yq(`${r.title} ${(r.outcome || {}).status === "partly" ? "partly worked" : "did not work"} because of: ${c.text}`)}`,
+        `    created_at: "${iso(c.created_at)}"`, `    scope: ${yq(r.title)}`,
+        `    notes: ${yq([who, c.how ? `Found by: ${c.how}` : ""].filter(Boolean).join(" "))}`,
+        "    evidence:", `      - id: ev_${u}`, "        artifact: run_readout");
     }
   }
-  return L.join("\n") + "\n";
+  const files = { "astra.yaml": L.join("\n") + "\n" };
+  const head = ["universe", "run", "date", "outcome", "cause", ...dlist.map((d) => d.label)];
+  files["data/runs.csv"] = [head, ...runs.map((r) => [uid.get(r.id), r.title, day(r.created_at), (r.outcome || {}).status || "", causeOf.has(r.id) ? causeOf.get(r.id).text : "",
+    ...dlist.map((d) => { const o = valueOf(r, d); return o === NOT_RECORDED ? "" : [...d.options.values()].find((x) => x.id === o).label; })])]
+    .map((row) => row.map(csvCell).join(",")).join("\n") + "\n";
+  for (const r of runs) {
+    const st = (r.outcome || {}).status;
+    const desc = [`${r.title}, run ${day(r.created_at)}`, st ? `outcome: ${st}` : "", causeOf.has(r.id) ? `cause: ${causeOf.get(r.id).text}` : ""].filter(Boolean).join("; ");
+    const U = [`id: ${uid.get(r.id)}`, `description: ${yq(desc)}`];
+    if (dlist.length) { U.push("decisions:"); for (const d of dlist) U.push(`  ${d.id}: ${valueOf(r, d)}`); }
+    files[`universes/${uid.get(r.id)}.yaml`] = U.join("\n") + "\n";
+  }
+  return files;
 }

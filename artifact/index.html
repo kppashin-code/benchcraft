@@ -4,6 +4,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
   /* The log and the rail sit quietly on paper; the open entry is the sheet. Whose words: serif ink is yours,
      crystal violet sans is the agent's, mono is computed. One column at a time on a phone. */
@@ -1186,6 +1187,43 @@
   .rb-stop { background: var(--on-ink); color: var(--ink); border: 0; padding: 7px 13px; font-weight: 600; }
   @media (prefers-reduced-motion: reduce) { .rb-dot { animation: none; } .rb-level i { transition: none; } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } .pm-w { transition: none; } .agent .sw, .agent .sw::after { transition: none; } }
+
+  /* today, set like the run sheet: hairlines and small labels, no cards */
+  .td-wrap.today { max-width: 1040px; padding-top: 36px; }
+  .today .td-top { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 1px solid var(--rule-2); margin-bottom: 22px; }
+  .today .td-h { font: 600 24px/1.2 var(--text); letter-spacing: -.015em; margin: 0; }
+  .today .td-date { font: 12.5px var(--mono); color: var(--ink-3); }
+  .today .purpose { background: none; border: 0; border-radius: 0; padding: 0; margin: 0 0 28px; }
+  .today .purpose .ptext { font: italic 400 19px/1.5 var(--text); max-width: 64ch; color: var(--ink); text-wrap: pretty; margin: 4px 0 6px; }
+  .today .purpose .sub-h, .today .led-h { font: 600 10.5px var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+  .today .led-h { display: flex; justify-content: space-between; gap: 10px; margin: 0 0 4px; padding: 2px 0 6px; border-bottom: 1px solid var(--rule-2); }
+  .today .td-measures { margin-bottom: 30px; }
+  .today .measures { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .today .measures td { padding: 8px 14px 8px 0; border-bottom: 1px dashed var(--rule); vertical-align: baseline; }
+  .today .measures tr:last-child td { border-bottom: 0; }
+  .today .measures .m-k { font-weight: 500; white-space: nowrap; }
+  .today .measures .m-n { font: 500 13.5px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  .today .measures .m-c { color: var(--ink-2); font-size: 13px; width: 100%; }
+  .today > .td-sec:not(.led) { margin-bottom: 30px; }
+  .today .td-sec > .row:first-child h3 { font: 600 10.5px var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+  .today .strip { background: none; border-radius: 0; border-bottom: 1px solid var(--rule-2); height: 50px; }
+  .today .strip .blk { border-radius: 2px; }
+  .today-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 40px; margin-top: 0; }
+  .today .td-sec.led { border: 0; border-radius: 0; background: none; padding: 0 0 22px; min-width: 0; }
+  .today .td-sec.led .tl { border-top: 1px dashed var(--rule); padding: 7px 0; }
+  .today .td-sec.led .tl:first-of-type { border-top: 0; }
+  .today .td-sec.led button.ghost.sm { border: 0; background: none; padding: 0; margin-top: 6px !important; font: 13px var(--ui); color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; border-radius: 0; }
+  .today .td-sec.led button.ghost.sm:hover { color: var(--ink); text-decoration-color: currentColor; }
+  .today .td-sec.led p.small.muted { margin: 6px 0 0; }
+  @media (max-width: 760px) { .today-grid { grid-template-columns: minmax(0, 1fr); } .today .measures .m-k { white-space: normal; } }
+
+  /* connections */
+  .cx-row { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 14px; align-items: center; margin-top: 10px; }
+  .cx-row label { font: 500 12.5px var(--ui); color: var(--ink-3); }
+  .cx-sec { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--rule); }
+  .cx-sec h3 { font: 600 10.5px var(--ui); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 6px; }
+  .cx-ok { color: var(--eucalyptus); } .cx-bad { color: var(--rust); }
+  @media (max-width: 560px) { .cx-row { grid-template-columns: minmax(0, 1fr); } }
 </style>
 <div class="app" id="app">
 <aside class="side" id="side" aria-label="Benchcraft">
@@ -1224,6 +1262,8 @@
         <button class="mi" id="btn-brief" role="menuitem"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 1.8V5h3.5M6 8.2h4.5M6 10.8h3.5"/></svg><span>Supervisor brief</span></button>
         <button class="mi" id="btn-slides" role="menuitem"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.5" width="12.4" height="8.5" rx="1.2"/><path d="M8 11v2.5M5.5 13.5h5"/></svg><span>Slides</span></button>
         <button class="mi" id="btn-graph" role="menuitem"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4" cy="4" r="1.6"/><circle cx="12" cy="4" r="1.6"/><circle cx="8" cy="12" r="1.6"/><path d="M5.2 5.2l2 5.3M10.8 5.2l-2 5.3"/></svg><span>Decision graph</span></button>
+        <div class="menu-g">Settings</div>
+        <button class="mi" id="btn-connections" role="menuitem"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.2 9.8l3.6-3.6M7 4.6l1.3-1.3a2.6 2.6 0 0 1 3.7 3.7L10.7 8.3M9 11.4l-1.3 1.3a2.6 2.6 0 0 1-3.7-3.7l1.3-1.3"/></svg><span>Connections</span></button>
       </div>
     </div>
     <div class="side-status"><span class="chainmark" id="chain"></span><span class="where" id="where"></span></div>

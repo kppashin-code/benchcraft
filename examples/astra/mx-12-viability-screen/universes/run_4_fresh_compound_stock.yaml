@@ -1,0 +1,10 @@
+id: run_4_fresh_compound_stock
+description: "Run 4, fresh compound stock, run 2026-10-27"
+decisions:
+  cell_line: hek293
+  passage: p18
+  plate: plate_96_well_clear_bottom
+  compound: mx_12_fresh_stock_lot_b_8_point_series_0_1_to_10
+  incubation: incubation_48_h
+  readout: celltiter_glo_luminescence_n_4_wells_per_dose
+  layout: doses_randomised_across_the_plate_outer_columns_

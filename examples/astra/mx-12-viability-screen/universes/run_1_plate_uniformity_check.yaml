@@ -1,0 +1,10 @@
+id: run_1_plate_uniformity_check
+description: "Run 1, plate uniformity check, run 2026-06-12"
+decisions:
+  cell_line: hek293
+  passage: p12
+  plate: plate_96_well_clear_bottom
+  compound: vehicle_only
+  incubation: incubation_48_h
+  readout: celltiter_glo_luminescence_all_96_wells
+  layout: not_recorded

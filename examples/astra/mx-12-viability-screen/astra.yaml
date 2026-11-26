@@ -1,0 +1,98 @@
+version: "0.0.14"
+name: "Example: Plate position and compound response in a viability assay: MX-12 viability screen"
+description: "Exported from Benchcraft. Each universe is one run; each decision is a run sheet variable; each finding is a cause found when a run failed. Does compound MX-12 reduce viability in HEK293 cells, or does the apparent dose response track where the wells sit on the plate?"
+tags:
+  - benchcraft
+  - wet_lab
+
+inputs:
+  - id: run_record
+    type: data
+    source: data/runs.csv
+    description: "One row per run: its run sheet, how it went, and the cause once found, as recorded in Benchcraft."
+
+outputs:
+  - id: run_readout
+    type: data
+    format: csv
+    inputs:
+      - run_record
+    description: "What each run read out, as recorded in its Benchcraft entry. Benchcraft records runs; it does not execute them, so there is no recipe."
+    decisions:
+      - cell_line
+      - passage
+      - plate
+      - compound
+      - incubation
+      - readout
+      - layout
+
+decisions:
+  cell_line:
+    label: "cell line"
+    rationale: "Recorded on the run sheet; it can change from run to run."
+    default: hek293
+    options:
+      hek293:
+        label: "HEK293"
+  passage:
+    label: "passage"
+    rationale: "Recorded on the run sheet; it can change from run to run."
+    default: p12
+    options:
+      p12:
+        label: "p12"
+      p14:
+        label: "p14"
+      p16:
+        label: "p16"
+      p18:
+        label: "p18"
+  plate:
+    label: "plate"
+    rationale: "Recorded on the run sheet; it can change from run to run."
+    default: plate_96_well_clear_bottom
+    options:
+      plate_96_well_clear_bottom:
+        label: "96-well, clear bottom"
+  compound:
+    label: "compound"
+    rationale: "Recorded on the run sheet; it can change from run to run."
+    default: mx_12_8_point_series_0_1_to_10_um
+    options:
+      vehicle_only:
+        label: "vehicle only"
+      mx_12_8_point_series_0_1_to_10_um:
+        label: "MX-12, 8-point series, 0.1 to 10 uM"
+      mx_12_fresh_stock_lot_b_8_point_series_0_1_to_10:
+        label: "MX-12, fresh stock, lot B, 8-point series, 0.1 to 10 uM"
+  incubation:
+    label: "incubation"
+    rationale: "Recorded on the run sheet; it can change from run to run."
+    default: incubation_48_h
+    options:
+      incubation_48_h:
+        label: "48 h"
+  readout:
+    label: "readout"
+    rationale: "Recorded on the run sheet; it can change from run to run."
+    default: celltiter_glo_luminescence_n_4_wells_per_dose
+    options:
+      celltiter_glo_luminescence_all_96_wells:
+        label: "CellTiter-Glo luminescence; all 96 wells"
+      celltiter_glo_luminescence_n_3_wells_per_dose:
+        label: "CellTiter-Glo luminescence; n = 3 wells per dose"
+      celltiter_glo_luminescence_n_4_wells_per_dose:
+        label: "CellTiter-Glo luminescence; n = 4 wells per dose"
+  layout:
+    label: "layout"
+    rationale: "Recorded on the run sheet; it can change from run to run."
+    default: doses_randomised_across_the_plate_outer_columns_
+    options:
+      doses_in_columns_ascending_left_to_right:
+        label: "doses in columns, ascending left to right"
+      doses_randomised_across_the_plate_outer_columns_:
+        label: "doses randomised across the plate, outer columns filled with buffer"
+      not_recorded:
+        label: "not recorded"
+        description: "The run sheet left this blank for the run. A blank is worth knowing when a run fails."

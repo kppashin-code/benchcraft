@@ -1,0 +1,5 @@
+universe,run,date,outcome,cause,cell line,passage,plate,compound,incubation,readout,layout
+run_1_plate_uniformity_check,"Run 1, plate uniformity check",2026-06-12,,,HEK293,p12,"96-well, clear bottom",vehicle only,48 h,CellTiter-Glo luminescence; all 96 wells,
+run_2_first_dose_response,"Run 2, first dose response",2026-07-03,,,HEK293,p14,"96-well, clear bottom","MX-12, 8-point series, 0.1 to 10 uM",48 h,CellTiter-Glo luminescence; n = 3 wells per dose,"doses in columns, ascending left to right"
+run_3_randomised_layout,"Run 3, randomised layout",2026-07-29,,,HEK293,p16,"96-well, clear bottom","MX-12, 8-point series, 0.1 to 10 uM",48 h,CellTiter-Glo luminescence; n = 4 wells per dose,"doses randomised across the plate, outer columns filled with buffer"
+run_4_fresh_compound_stock,"Run 4, fresh compound stock",2026-10-27,,,HEK293,p18,"96-well, clear bottom","MX-12, fresh stock, lot B, 8-point series, 0.1 to 10 uM",48 h,CellTiter-Glo luminescence; n = 4 wells per dose,"doses randomised across the plate, outer columns filled with buffer"

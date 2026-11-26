@@ -161,7 +161,16 @@ function goalsBox() {
     writing: "briefs and slides come from the record above, so a fuller record makes them better",
     standing: `${T.standing.answerable} of ${T.standing.claims} claims you can answer for; ${T.standing.answered} of ${T.standing.challenges} challenges answered, ${T.standing.from_people} from people`,
   };
-  return `<div class="goals-row">${goals.map((g) => `<div class="goal"><div class="sub-h" style="margin:0">${esc(GOAL_LABEL[g] || g)}</div><div class="small">${esc(line[g] || "")}</div></div>`).join("")}</div>`;
+  const fig = {
+    confounders: String(r.missing_controls_flagged),
+    calibration: T.track && T.track.total ? `${T.track.you} / ${T.track.total}` : "",
+    record: `${r.with_reading} / ${r.entries}`,
+    weighing: reasonedPct != null ? `${reasonedPct}%` : "",
+    writing: "",
+    standing: `${T.standing.answerable} / ${T.standing.claims}`,
+  };
+  return `<section class="td-measures"><h3 class="led-h"><span>What I said I'd get better at</span></h3>
+    <table class="measures"><tbody>${goals.map((g) => `<tr><td class="m-k">${esc(GOAL_LABEL[g] || g)}</td><td class="m-n">${esc(fig[g] || "")}</td><td class="m-c">${esc(line[g] || "")}</td></tr>`).join("")}</tbody></table></section>`;
 }
 
 function sourcesTable(src) {
@@ -173,14 +182,14 @@ function sourcesTable(src) {
 }
 
 function card(title, body, foot = "") {
-  return `<section class="td-sec card-like"><h3>${title}</h3>${body}${foot}</section>`;
+  return `<section class="td-sec led"><h3 class="led-h"><span>${title}</span></h3>${body}${foot}</section>`;
 }
 
 function draw() {
   const t = T;
   const j = t.judgment, c = t.calibration;
   ROOT.innerHTML = `<div class="td-wrap today">
-    <h2 class="td-h">Today</h2>
+    <header class="td-top"><h2 class="td-h">Today</h2><span class="td-date">${new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</span></header>
     ${purposeBox()}
     ${goalsBox()}
     ${dayStrip()}

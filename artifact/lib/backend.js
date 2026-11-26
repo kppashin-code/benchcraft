@@ -1,4 +1,5 @@
 // The routes from benchcraft/app.py, answered inside the page against the researcher's own storage.
+import * as PF from "./platform.js";
 import { openStore } from "./store.js";
 import { seal, verify, ledgerOf } from "./chain.js";
 import { bundle, stage, experimentText, folderHistory, calibration, graph, judgment, byKind, claimsOf, claimView, standing } from "./cycle.js";
@@ -60,6 +61,7 @@ export function init() {
   return (initP ||= (async () => {
     let ready;
     const isReady = new Promise((r) => { ready = r; });
+    await PF.loadFiles();
     store = await openStore((r, m) => {
       recs = r; meta = m;
       if (m.ready) ready();
@@ -69,12 +71,16 @@ export function init() {
   })());
 }
 
-// ---------- model calls, on the viewer's own Claude account ----------
+// ---------- model calls, through whichever agent is connected ----------
 
 const SAMPLE_ERRORS = {
+  no_agent: "No agent is connected. Choose one under Connections; everything else works without it.",
+  no_key: "Add an API key for this agent under Connections.",
+  bad_key: "The agent did not accept the key. Check it under Connections.",
+  unreachable: "The agent could not be reached. Check the address under Connections, and that it is running.",
   not_granted: "Benchcraft was not allowed to use Claude in this view. Allow it from the artifact's permissions menu.",
   sampling_disabled: "Claude is not available for this account.",
-  rate_limited: "Claude is busy or your usage limit was reached. Wait a moment and try again.",
+  rate_limited: "The agent is busy or a usage limit was reached. Wait a moment and try again.",
   refused: "The model declined to answer this request. Nothing was saved. Rephrase and try again.",
   invalid_json: "The answer could not be read as structured output. Nothing was saved. Try again.",
   session_expired: "Sign in to Claude again, then retry.",
@@ -82,53 +88,45 @@ const SAMPLE_ERRORS = {
 };
 
 async function ask(input, { json = true, check = null } = {}) {
-  const sample = window.claude ? await window.claude.use("sample") : null;
-  if (!sample) fail("This needs Claude. Open Benchcraft inside Claude to use it; everything else works without it.");
   try {
-    if (!json) return (await sample(input, { modelTier: "complex" })).text;
-    const out = await sample.json(input, { modelTier: "complex" });
+    const out = await PF.complete(input, { json });
+    if (!json) return out;
     const bad = check ? check(out) : "";
     if (bad) fail(`The answer came back incomplete (${bad}). Nothing was saved. Try again.`);
     return out;
   } catch (e) {
     if (e instanceof HttpError) throw e;
-    fail(SAMPLE_ERRORS[e.code] || `The model call failed (${e.code || e.message}). Nothing was saved.`);
+    fail(SAMPLE_ERRORS[e.code] || `The model call failed (${e.message || e.code}). Nothing was saved.`);
   }
 }
+export const agentLabel = () => PF.agentLabel();
 
-// ---------- files, kept in the artifact's own asset store ----------
+// ---------- files, in this browser or in Claude's asset store ----------
 
-async function assetsApi() {
-  const a = window.claude ? await window.claude.use("assets") : null;
-  if (!a) fail("Files can only be stored when Benchcraft is open inside Claude.");
-  return a;
-}
 async function putFile(file) {
-  const a = await assetsApi();
-  try { return await a.upload(file); } catch (e) { fail(`Could not store that file (${e.code || e.message}).`); }
+  try { return await PF.putFile(file); } catch (e) { fail(`Could not store that file (${e.code || e.message}).`); }
 }
-async function dropFile(id) {
-  if (!id) return;
-  try { const a = await window.claude?.use("assets"); if (a) await a.delete(id); } catch { /* already gone */ }
-}
-export const figureUrl = (f) => (f && f.asset_id ? "/_blob/" + f.asset_id : "");
-export const fileUrl = (rec) => (rec && rec.asset_id ? "/_blob/" + rec.asset_id : "");
+const dropFile = (id) => PF.dropFile(id);
+export const figureUrl = (f) => PF.fileUrl(f && f.asset_id);
+export const fileUrl = (rec) => PF.fileUrl(rec && rec.asset_id);
 
 export async function download(rec) {
-  const d = window.claude ? await window.claude.use("downloads") : null;
-  if (!d) fail("Downloads are not available in this view.");
   const blob = await (await fetch(fileUrl(rec))).blob();
-  await d.save({ filename: rec.filename, data: blob });
+  await PF.saveBlob(rec.filename, blob);
 }
 
-// A generated text file (a plate map, astra.yaml), saved through Claude, or the browser outside it.
+// A generated text file (a plate map, astra.yaml).
 export async function saveText(filename, text, type = "text/plain") {
-  const blob = new Blob([text], { type });
-  const d = window.claude ? await window.claude.use("downloads").catch(() => null) : null;
-  if (d) { await d.save({ filename, data: blob }); return; }
-  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: filename });
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  await PF.saveBlob(filename, new Blob([text], { type }));
+}
+
+// An ASTRA export is several files (astra.yaml, universes/, data/), so it travels as one zip.
+export async function saveAstra(out) {
+  const Zip = window.JSZip;
+  if (!Zip) { await saveText("astra.yaml", out.files["astra.yaml"], "application/yaml"); return; }
+  const zip = new Zip();
+  for (const [name, text] of Object.entries(out.files)) zip.file(`${out.folder}/${name}`, text);
+  await PF.saveBlob(out.filename, await zip.generateAsync({ type: "blob", mimeType: "application/zip" }));
 }
 
 // ---------- pdf text, through pdf.js loaded by the page ----------
@@ -487,7 +485,7 @@ route("POST", "/experiments/{id}/challenge", async ({ id }) => {
   const c = { aim: last ? last.aim : "", expected: last ? last.expected : "", observed: last ? last.observed : "(nothing summarised yet; the bench notes are the record)" };
   const f = get("folder", e.folder_id);
   const blind = await ask(P.blindInput(e, c, folderHistory(recs, e.id), f ? f.name : "", earlierOpinions(e)), { check: P.checkBlind });
-  await insChained("challenge", { experiment_id: e.id, commitment_id: null, model: "claude.ai, complex tier", blind, divergence: null, created_at: now() });
+  await insChained("challenge", { experiment_id: e.id, commitment_id: null, model: PF.agentLabel(), blind, divergence: null, created_at: now() });
   return exp(id);
 });
 route("POST", "/commitments/{id}/challenge", async ({ id }) => {
@@ -496,7 +494,7 @@ route("POST", "/commitments/{id}/challenge", async ({ id }) => {
   const f = get("folder", e.folder_id);
   const blind = await ask(P.blindInput(e, c, folderHistory(recs, e.id), f ? f.name : "", earlierOpinions(e)), { check: P.checkBlind });
   const div = await ask(P.divergenceInput(e, c, blind), { check: P.checkDivergence });
-  await insChained("challenge", { commitment_id: c.id, model: "claude.ai, complex tier", blind, divergence: div, created_at: now() });
+  await insChained("challenge", { commitment_id: c.id, model: PF.agentLabel(), blind, divergence: div, created_at: now() });
   return exp(c.experiment_id);
 });
 route("POST", "/experiments/{id}/commitments", async ({ id }, b) => {
@@ -641,7 +639,7 @@ route("POST", "/papers/{key}/digest", async ({ key }) => {
   }
   const d = await ask(P.digestInput(it.title, text, source), { check: P.checkDigest });
   const old = all("paper_digest").find((x) => x.zotero_key === key);
-  const fields = { zotero_key: key, main_claim: d.main_claim, experiments: d.experiments || [], methods: d.methods || [], limitations: d.limitations || [], source, model: "claude.ai, complex tier", created_at: now() };
+  const fields = { zotero_key: key, main_claim: d.main_claim, experiments: d.experiments || [], methods: d.methods || [], limitations: d.limitations || [], source, model: PF.agentLabel(), created_at: now() };
   if (old) await upd(old, fields); else await ins("paper_digest", fields);
   return getPaper(key);
 });
@@ -1463,7 +1461,7 @@ route("POST", "/claims/{id}/agent_challenge", async ({ id }) => {
   const qn = c.question_id ? get("question", c.question_id) : null;
   const e = c.experiment_id ? exp(c.experiment_id) : null;
   const out = await ask(P.claimChallengeInput(c, e, claimSources(c), earlier, qn ? qn.text : ""), { check: P.checkClaimChallenge });
-  await claimEvent(c, "challenged", { by_type: "agent", by_name: "claude.ai, complex tier", text: out.questions.join("\n"), weakest_link: out.weakest_link, would_withdraw_if: out.would_withdraw_if, on_earlier: out.on_earlier });
+  await claimEvent(c, "challenged", { by_type: "agent", by_name: PF.agentLabel(), text: out.questions.join("\n"), weakest_link: out.weakest_link, would_withdraw_if: out.would_withdraw_if, on_earlier: out.on_earlier });
   return claimOut(c);
 });
 route("POST", "/claim_events/{id}/answer", async ({ id }, b) => {
