@@ -1,13 +1,16 @@
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DB_PATH = ROOT / "benchcraft.db"
-AUDIO_DIR = ROOT / "audio"
-PAPER_DIR = ROOT / "papers"
-DATA_DIR = ROOT / "data"
+# Where records and files live: the repo when run from source, the app-data folder in the desktop app.
+HOME = Path(os.environ.get("BENCHCRAFT_HOME") or ROOT)
+DB_PATH = HOME / "benchcraft.db"
+AUDIO_DIR = HOME / "audio"
+PAPER_DIR = HOME / "papers"
+DATA_DIR = HOME / "data"
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
