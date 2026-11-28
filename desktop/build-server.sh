@@ -3,10 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PY="${PYTHON:-./.venv/bin/python}"
-EXT=""; SEP=":"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXT=".exe"; SEP=";" ;; esac
+EXT=""; SEP=":"; ROOT="$PWD"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXT=".exe"; SEP=";"; ROOT="$(pwd -W)" ;; esac
 "$PY" -m PyInstaller --noconfirm --onedir --name benchcraft-server \
-  --paths "$PWD" --add-data "$PWD/web${SEP}web" \
+  --paths "$ROOT" --add-data "$ROOT/web${SEP}web" \
   --collect-submodules uvicorn --collect-submodules benchcraft \
   --workpath build/pyinstaller --specpath build/pyinstaller --distpath build/pyinstaller/dist \
   desktop/server.py
