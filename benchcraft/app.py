@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import shutil
 import threading
@@ -1407,7 +1408,7 @@ def calibration(project_id: int):
 
 # The web app: everything in web/ is the page, and benchcraft/web.py gives it storage,
 # files and the model. Mounted last, so every /api route above wins.
-WEB = Path(__file__).resolve().parent.parent / "web"
+WEB = Path(os.environ.get("BENCHCRAFT_WEB") or Path(__file__).resolve().parent.parent / "web")
 app.include_router(web.router)
 
 

@@ -20,7 +20,7 @@ from pydantic import BaseModel
 
 from . import db, llm
 
-WEB_DB = db.ROOT / "benchcraft-web.db"
+WEB_DB = db.HOME / "benchcraft-web.db"
 ASSETS = db.DATA_DIR / "web-assets"
 # Records that form the tamper-evident chain: written once, never changed or removed.
 # Mirrors CHAINED in web/lib/chain.js.
