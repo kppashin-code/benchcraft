@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchcraft</title>
+<meta name="description" content="Benchcraft is a tool that enables high-friction thinking and productive science.">
+<link rel="icon" href="logo-mark.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f1efe9; --surface: #ffffff; --rule: #cfcbc1; --fg: #021c45; --fg-2: #4b5d78; --fg-3: #6f8098; --ai: #1a56b8;
+  --serif: "Source Serif 4", Georgia, serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #0b1626; --surface: #111f35; --rule: #2a3a55; --fg: #e8ecf3; --fg-2: #a9b6ca; --fg-3: #7e8da5; --ai: #7aa7f0; }
+}
+:root[data-theme="dark"] { --bg: #0b1626; --surface: #111f35; --rule: #2a3a55; --fg: #e8ecf3; --fg-2: #a9b6ca; --fg-3: #7e8da5; --ai: #7aa7f0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--fg); font-family: var(--serif); font-size: 19px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 680px; margin: 0 auto; padding: 0 16px; }
+header { border-bottom: 1px solid var(--rule); }
+header .wrap { display: flex; align-items: center; justify-content: space-between; padding-top: 18px; padding-bottom: 18px; }
+.mark { display: flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font-weight: 600; letter-spacing: .01em; }
+.mark img { height: 22px; width: auto; }
+nav a { font-family: var(--mono); font-size: 13px; color: var(--fg-2); text-decoration: none; margin-left: 20px; }
+nav a:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
+main { padding: 72px 0 64px; }
+.label { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-3); border-bottom: 1px solid var(--rule); padding-bottom: 6px; margin: 0 0 22px; }
+h1 { font-weight: 400; font-size: clamp(30px, 5.4vw, 42px); line-height: 1.2; margin: 0 0 44px; letter-spacing: -.01em; }
+p { margin: 0 0 22px; color: var(--fg); }
+p.aside { color: var(--fg-2); font-style: italic; }
+.get { margin-top: 56px; }
+.links { display: flex; flex-wrap: wrap; gap: 12px; }
+.btn { font-family: var(--mono); font-size: 14px; padding: 10px 16px; border: 1px solid var(--fg); color: var(--fg); text-decoration: none; border-radius: 2px; }
+.btn.primary { background: var(--fg); color: var(--bg); }
+.btn:hover { opacity: .85; }
+footer { border-top: 1px solid var(--rule); }
+footer .wrap { padding-top: 18px; padding-bottom: 28px; font-family: var(--mono); font-size: 12px; color: var(--fg-3); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+footer a { color: var(--fg-3); }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="mark" href="./"><img src="logo-mark.png" alt="">Benchcraft</a>
+  <nav><a href="https://github.com/kppashin-code/benchcraft">Source</a><a href="https://github.com/kppashin-code/benchcraft/releases">Download</a></nav>
+</div></header>
+
+<main><div class="wrap">
+  <h1>Benchcraft is a tool that enables high-friction thinking and productive science.</h1>
+
+  <p>I had a lot of conversations recently about building with autonomy in mind, specifically regarding the balance between judgement and reckoning, especially how judgement is something that we have to establish for ourselves outside of algorithms (akin to taste). Meanwhile, reckoning can be easily duplicated by AI in rote tasks. The ultimate goal of LLMs is to help augment our human abilities, not replace them and weaken our capacities; thus, Benchcraft is a tool that enables scientists to form their view first, then entertain alternative arguments (from LLMs, alternative literature, peers, etc.)</p>
+
+  <p class="aside">This repo is for the public and researchers, also myself down the line.</p>
+
+  <section class="get">
+    <h2 class="label">Get it</h2>
+    <div class="links">
+      <a class="btn primary" href="https://github.com/kppashin-code/benchcraft/releases">Download</a>
+      <a class="btn" href="https://github.com/kppashin-code/benchcraft">Source on GitHub</a>
+    </div>
+  </section>
+</div></main>
+
+<footer><div class="wrap">
+  <span>Kristine Pashin</span>
+  <span>MIT License</span>
+</div></footer>
+</body>
+</html>
