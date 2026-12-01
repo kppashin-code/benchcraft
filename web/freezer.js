@@ -31,7 +31,7 @@ async function act(fn, errSel = "#fz-err") {
 function draw() {
   $("#modal-body").innerHTML = `
     <h2>${TAB === "freezer" ? "Freezer" : "Cell lines"}</h2>
-    <div class="chips" style="margin:6px 0 14px">
+    <div class="chips lab-tabs">
       <span class="chip fz-tab ${TAB === "freezer" ? "on" : ""}" data-ftab="freezer">Freezer</span>
       <span class="chip fz-tab ${TAB === "lines" ? "on" : ""}" data-ftab="lines">Cell lines</span>
     </div>
@@ -61,15 +61,15 @@ function freezerView() {
             <input placeholder="Where: shelf, rack" data-boxpos="${s.id}">
             <div class="row"><input type="number" min="1" max="12" value="9" data-boxrows="${s.id}" aria-label="Rows" style="width:64px">
               <span class="tiny muted">x</span><input type="number" min="1" max="12" value="9" data-boxcols="${s.id}" aria-label="Columns" style="width:64px">
-              <button class="ghost sm" data-addbox="${s.id}">+ Box</button></div>
+              <button class="ghost" data-addbox="${s.id}">+ Box</button></div>
           </div>
         </div>
       </section>`).join("") : `<p class="small muted">Nothing mapped yet.</p>`}
-    <div class="row" style="margin-top:14px;flex-wrap:wrap">
-      <input id="fz-sname" placeholder="Freezer name, e.g. -80 A" style="flex:2;min-width:160px">
-      <select id="fz-stype" style="flex:1;min-width:110px">${TYPES.map((t) => `<option>${t}</option>`).join("")}</select>
-      <input id="fz-sloc" placeholder="Room or bench" style="flex:2;min-width:140px">
-      <button class="ghost sm" id="fz-addstore">+ Storage</button>
+    <div class="fz-addstore">
+      <input id="fz-sname" placeholder="Freezer name, e.g. -80 A">
+      <select id="fz-stype">${TYPES.map((t) => `<option>${t}</option>`).join("")}</select>
+      <input id="fz-sloc" placeholder="Room or bench">
+      <button class="ghost" id="fz-addstore">+ Storage</button>
     </div>
     ${PICK ? pickPanel() : ""}`;
 }
@@ -114,13 +114,12 @@ function pickPanel() {
         ${vial.contents && (vial.cell_line_id || vial.reagent_id) ? `<dt>Contents</dt><dd>${esc(vial.contents)}</dd>` : ""}
       </dl>
       <label>Notes</label><textarea id="fz-vnotes" rows="2">${esc(vial.notes)}</textarea>
-      <div class="row" style="margin-top:10px;flex-wrap:wrap">
+      <div class="row fz-acts">
         <button id="fz-thaw">${EXP ? `Take out for "${esc(EXP.title)}"` : "Take out"}</button>
-        <button class="ghost sm" id="fz-savev">Save notes</button>
-        <span style="flex:1"></span>
-        <select id="fz-movebox" style="width:auto">${boxes.map((b) => `<option value="${b.id}" ${b.id === box.id ? "selected" : ""}>${esc(b.sname)}, ${esc(b.label)}</option>`).join("")}</select>
-        <input id="fz-movepos" placeholder="e.g. B4" style="width:80px">
-        <button class="ghost sm" id="fz-move">Move</button>
+        <button class="ghost" id="fz-savev">Save notes</button>
+        <span class="row fz-move"><select id="fz-movebox">${boxes.map((b) => `<option value="${b.id}" ${b.id === box.id ? "selected" : ""}>${esc(b.sname)}, ${esc(b.label)}</option>`).join("")}</select>
+        <input id="fz-movepos" placeholder="e.g. B4">
+        <button class="ghost" id="fz-move">Move</button></span>
       </div>
       <div class="err tiny" id="fz-perr"></div>
     </div>`;
@@ -132,7 +131,7 @@ function pickPanel() {
       <div><label>Or a reagent</label><select id="fz-reag"><option value="">none</option>${REAGENTS.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select></div>
     </div>
     <label>What is in it</label><input id="fz-contents">
-    <div class="ctx-row" style="grid-template-columns:1fr 1fr 1fr">
+    <div class="ctx-row fz-three">
       <div><label>Passage</label><input id="fz-passage"></div>
       <div><label>Frozen on</label><input id="fz-date" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
       <div><label>By</label><input id="fz-by"></div>
@@ -160,13 +159,13 @@ function linesView() {
     </div>${tree(l.id, depth + 1)}`).join("");
   return `${LINES.length ? tree(0, 0) : `<p class="small muted">No cell lines yet.</p>`}
     <h3 style="margin-top:22px">Add a line</h3>
-    <div class="ctx-row" style="grid-template-columns:2fr 1fr 1fr 1fr">
+    <div class="ctx-row fz-addline">
       <input id="ln-name" placeholder="Name">
       <input id="ln-species" placeholder="Species, type">
       <input id="ln-source" placeholder="Source">
       <select id="ln-parent"><option value="">derived from</option>${LINES.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join("")}</select>
     </div>
-    <button class="ghost sm" id="ln-add">+ Line</button>`;
+    <button class="ghost" id="ln-add">+ Line</button>`;
 }
 
 function lineDetail(l) {
@@ -179,16 +178,16 @@ function lineDetail(l) {
     <div class="row" style="margin:8px 0;flex-wrap:wrap">
       <label class="small" style="margin:0;font-weight:400">Keep at least</label>
       <input id="ln-min" type="number" min="0" value="${l.min_vials ?? ""}" placeholder="10" style="width:70px">
-      <span class="small">vials</span><button class="ghost sm" id="ln-min-save" data-line-min="${l.id}">Set</button>
+      <span class="small">vials</span><button class="ghost" id="ln-min-save" data-line-min="${l.id}">Set</button>
       ${l.min_vials != null && l.vials_left < l.min_vials ? `<span class="small" style="color:var(--amber)">${l.vials_left} left, below ${l.min_vials}</span>
         <button class="link" id="ln-alert" data-line-alert="${l.id}">draft a note to the lab manager</button>` : ""}
     </div>
-    <div class="row" style="margin:10px 0;flex-wrap:wrap">
-      <select id="ev-type" style="width:auto">${EVENTS.map((e) => `<option>${e}</option>`).join("")}</select>
-      <input id="ev-passage" placeholder="P" style="width:64px">
-      <input id="ev-date" type="date" value="${new Date().toISOString().slice(0, 10)}" style="width:auto">
-      <input id="ev-note" placeholder="Note" style="flex:1;min-width:140px">
-      <button class="ghost sm" id="ev-add" data-evline="${l.id}">Log${EXP ? " here" : ""}</button>
+    <div class="ln-log">
+      <select id="ev-type">${EVENTS.map((e) => `<option>${e}</option>`).join("")}</select>
+      <input id="ev-passage" placeholder="P">
+      <input id="ev-date" type="date" value="${new Date().toISOString().slice(0, 10)}">
+      <input id="ev-note" placeholder="Note">
+      <button class="ghost" id="ev-add" data-evline="${l.id}">Log${EXP ? " here" : ""}</button>
     </div>
     ${EXP ? `<div class="tiny muted" style="margin:-4px 0 8px">Logged against <strong>${esc(EXP.title)}</strong>.</div>` : ""}
     <div class="ln-events">${l.events.length ? l.events.map((e) => `<div class="ln-ev">

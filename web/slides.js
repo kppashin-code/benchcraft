@@ -112,7 +112,6 @@ async function chartData(c) {
 }
 
 // Exported for the local check; the dialog calls it with the deck it just made.
-export async function buildDeck(deck) { DECK = deck; return build(); }
 
 async function build() {
   if (!window.PptxGenJS) throw new Error("The slide library did not load.");

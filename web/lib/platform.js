@@ -14,7 +14,8 @@ export function setApiKey(k, kind = "api") {
 // deleted, the page just stops using them. backend.js hands in the live list.
 let unlinkedOf = () => [];
 export function setUnlinked(fn) { unlinkedOf = fn; }
-export const isUnlinked = (id) => unlinkedOf().includes(id);
+// The two plans sign out instead of unlinking, so an old entry for them no longer counts.
+export const isUnlinked = (id) => id !== "claude" && id !== "chatgpt" && unlinkedOf().includes(id);
 
 // Which source answers model calls, the settings key ai_source: "claude" (Claude plan),
 // "api" (Anthropic key), "chatgpt" (ChatGPT plan) or "openai" (OpenAI key). Unset, it is the
@@ -108,6 +109,10 @@ export async function accountStatus(provider) {
 }
 // Starts the provider's own sign-in, which opens the browser.
 export const startLogin = (provider) => call(`/api/web/ai/${encodeURIComponent(provider)}/login`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+});
+// Signs a plan out of Benchcraft only (its own sign-in folder).
+export const signOut = (provider) => call(`/api/web/ai/${encodeURIComponent(provider)}/logout`, {
   method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
 });
 // Checks a key that is not saved yet by listing the provider's models (no model is run, so a

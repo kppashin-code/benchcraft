@@ -221,6 +221,22 @@ def ai_login(provider: str, request: Request):
     return {"started": True, "waiting": llm.login_waiting(provider)}
 
 
+# Signs the plan out of Benchcraft only: its own sign-in folder, not the rest of the computer.
+@router.post("/api/web/ai/{provider}/logout")
+def ai_logout(provider: str, request: Request):
+    if provider not in ("claude", "chatgpt"):
+        _fail("not_found", "No such account.", 404)
+    if request.headers.get("content-type", "").split(";")[0] != "application/json":
+        _fail("bad_request", "Send JSON.", 415)
+    try:
+        llm.logout(provider)
+    except FileNotFoundError:
+        _fail("not_installed", "Not installed.", 404)
+    except RuntimeError:
+        _fail("logout_failed", "Sign-out did not finish. Try again.", 502)
+    return {"signed_out": True}
+
+
 def _api_message(e: anthropic.APIStatusError) -> str:
     body = e.body if isinstance(e.body, dict) else {}
     err = body.get("error") if isinstance(body.get("error"), dict) else body

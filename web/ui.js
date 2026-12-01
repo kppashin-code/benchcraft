@@ -307,7 +307,7 @@ function render() {
     <div class="card">
       <div class="row" style="justify-content:space-between;align-items:flex-start;gap:12px">
         <h2>${esc(EXP.title)}</h2>
-        <div style="text-align:right;flex:none"><button class="ghost sm" id="btn-history">History</button> <button class="ghost sm" id="btn-share">Share to Drive</button>
+        <div class="entry-acts"><div class="row"><button class="ghost sm" id="btn-history">History</button><button class="ghost sm" id="btn-share">Share to Drive</button></div>
           <div class="tiny muted" id="share-msg">${EXP.shared_doc ? `<a href="${esc(EXP.shared_doc)}" target="_blank" rel="noopener">last shared ${esc((EXP.shared_at || "").slice(0, 10))}</a>` : ""}</div></div>
       </div>
       ${EXP.question ? `<div class="qline"><b>Q:</b> ${esc(EXP.question)}</div>` : ""}
@@ -345,7 +345,7 @@ function render() {
         <datalist id="note-terms">
           ${SUGG.terms.map(t => `<option value="${esc(t)}"></option>`).join("")}
         </datalist>
-        <button class="ghost sm" id="btn-note">Add</button>
+        <button class="ghost" id="btn-note">Add</button>
       </div>
     </div>
     ${renderDatasets()}
@@ -424,13 +424,13 @@ function renderAdvice() {
         <input class="weigh-why" data-advwhy="${a.id}" placeholder="because…" value="${esc(a.my_reason || "")}">
       </div></div>`).join("")}
     <details ${list.length ? "" : "open"}><summary class="small">Add advice</summary>
-      <div class="ctx-row" style="grid-template-columns:1fr 2fr;margin-top:8px">
+      <div class="adv-form">
         <select id="adv-src">${Object.entries(SOURCE_LABEL).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
         <input id="adv-who" placeholder="who or which paper">
+        <textarea id="adv-said" rows="2" placeholder="what they suggested"></textarea>
+        <input id="adv-why" placeholder="the reason they gave, if any">
+        <button class="ghost sm" id="adv-add">Add</button>
       </div>
-      <textarea id="adv-said" rows="2" placeholder="what they suggested"></textarea>
-      <input id="adv-why" placeholder="the reason they gave, if any" style="margin-top:5px">
-      <button class="ghost sm" id="adv-add" style="margin-top:8px">Add</button>
       <div class="err tiny" id="adv-err"></div>
     </details>
   </div>`;
@@ -514,10 +514,10 @@ function renderInk() {
       <div class="pentools">
         ${INK_COLOURS.map(c => `<button class="swatch ${PEN.colour === c && !PEN.erase ? "on" : ""}"
           data-colour="${c}" style="background:${c}"></button>`).join("")}
-        <button class="ghost sm ${PEN.erase ? "on" : ""}" id="pen-erase">${
+        <button class="ghost ${PEN.erase ? "on" : ""}" id="pen-erase">${
           PEN.erase ? "Erasing" : "Erase"}</button>
-        <button class="ghost sm" id="pen-undo">Undo</button>
-        <button class="ghost sm" id="pen-clear">Clear</button>
+        <button class="ghost" id="pen-undo">Undo</button>
+        <button class="ghost" id="pen-clear">Clear</button>
         <span style="flex:1"></span>
         <button id="pen-save">Save note</button>
       </div>
@@ -688,7 +688,7 @@ function renderCommitForm() {
       <label>How confident are you? <span id="conflabel" class="conf">60</span>/100</label>
       <input type="range" id="f-confidence" min="0" max="100" value="60" style="padding:0">` : ""}
 
-    <div style="margin-top:16px"><button id="btn-lock">Save this reading</button></div>
+    <div class="form-acts"><button id="btn-lock">Save this reading</button></div>
     <div class="err" id="lock-err"></div>
   </div>`;
 }
@@ -822,7 +822,7 @@ function renderChallenge(ch, c, resp) {
         <input type="range" id="r-confidence" min="0" max="100" value="${c.confidence}" style="padding:0">` : ""}
       <label>What are you doing next, and why that?</label>
       <textarea id="r-next" rows="2"></textarea>
-      <div style="margin-top:15px"><button id="btn-respond">Record decision</button></div>
+      <div class="form-acts"><button id="btn-respond">Record decision</button></div>
       <div class="err" id="r-err"></div>
     </div>`}`;
 }
@@ -841,7 +841,7 @@ async function confirmDeleteExperiment(id) {
   ].filter(r => r[0] > 0);
 
   $("#modal-body").innerHTML = `
-    <h2 style="font-size:20px">Delete "${esc(p.title)}"?</h2>
+    <h2>Delete "${esc(p.title)}"?</h2>
     ${rows.length ? `<p class="small muted">This also deletes, permanently:</p>
       <ul class="ev con">${rows.map(r =>
         `<li>${r[0]} ${r[0] === 1 ? r[1] : r[2]}</li>`).join("")}</ul>`
@@ -852,7 +852,7 @@ async function confirmDeleteExperiment(id) {
       ${p.children.length} later experiment${p.children.length > 1 ? "s" : ""} branched from this
       one and will be kept, but will lose the link back:
       ${p.children.map(t => esc(t)).join(", ")}.</p>` : ""}
-    <div class="row" style="margin-top:18px">
+    <div class="row dlg-acts">
       <button class="ghost" data-close>Keep it</button>
       <button id="do-delete" style="background:var(--rust);border-color:var(--rust);color:var(--on-ink)">Delete permanently</button>
     </div>`;
@@ -892,7 +892,7 @@ function renderResolution(c, resp) {
     </select>
     <label>What settled it? <span class="hint">Optional.</span></label>
     <textarea id="v-notes" rows="2">${r ? esc(r.notes) : ""}</textarea>
-    <div style="margin-top:14px"><button id="btn-verdict">Record outcome</button></div>
+    <div class="form-acts"><button id="btn-verdict">Record outcome</button></div>
     <div class="err" id="v-err"></div>
   </div>`;
 }
@@ -911,11 +911,13 @@ function renderDataRail() {
   const ds = (EXP && EXP.datasets) || [];
   $("#rail").innerHTML = `<div class="ref-body">
     <h3>Data on this entry</h3>
-    <select id="ds-kind" style="margin-bottom:6px">
-      ${DATA_KINDS.map(k => `<option value="${k}">${k}</option>`).join("")}
-    </select>
-    <div class="drop" id="ds-drop">Drop a file here, or click to choose<br>
-      <span class="tiny">csv, tsv, txt, xlsx, json, images, pdf. up to 20 MB</span></div>
+    <div class="rail-form">
+      <select id="ds-kind">
+        ${DATA_KINDS.map(k => `<option value="${k}">${k}</option>`).join("")}
+      </select>
+      <div class="drop" id="ds-drop">Drop a file here, or click to choose<br>
+        <span class="tiny">csv, tsv, txt, xlsx, json, images, pdf. up to 20 MB</span></div>
+    </div>
     <input type="file" id="ds-file" style="display:none">
     <div class="err tiny" id="ds-err"></div>
     <div style="margin-top:12px">
@@ -931,11 +933,11 @@ function renderDataRail() {
             : d.asset_id ? `<button class="link" data-todrive="${d.id}">save to Drive</button>` : ""}</div>
         </div>`).join("") : `<div class="small muted">Nothing attached yet.</div>`}
     </div>
-    <button class="ghost sm" id="ds-all" style="margin-top:14px;width:100%">
+    <button class="ghost" id="ds-all" style="margin-top:14px;width:100%">
       Compare across the project</button>
     <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--rule)">
       <h3>From Google Drive</h3>
-      <div class="row"><input id="dr-q" placeholder="search your Drive" style="flex:1"><button class="ghost sm" id="dr-go">Search</button></div>
+      <div class="row"><input id="dr-q" placeholder="search your Drive"><button class="ghost" id="dr-go">Search</button></div>
       <div class="err tiny" id="dr-err"></div>
       <div id="dr-out" style="margin-top:8px"></div>
     </div>
@@ -1074,13 +1076,15 @@ function renderRefRail() {
             <button class="link" data-unmark="${h.id}">remove</button>
           </div>`).join("")}
         </div>` : ""}
-      ${AI ? `<button class="ghost sm" id="g-detect" style="margin-top:18px;width:100%">Scan this record for terms</button>` : ""}
+      ${AI ? `<button class="ghost" id="g-detect" style="margin-top:18px;width:100%">Scan this record for terms</button>` : ""}
       <div class="err tiny" id="g-err"></div>
       <div style="margin-top:16px">
         <h3>Add your own</h3>
-        <input id="g-term" placeholder="term" style="margin-bottom:5px">
-        <textarea id="g-plain" rows="2" placeholder="plain-language definition"></textarea>
-        <button class="ghost sm" id="g-add" style="margin-top:6px;width:100%">Add</button>
+        <div class="rail-form">
+          <input id="g-term" placeholder="term">
+          <textarea id="g-plain" rows="2" placeholder="plain-language definition"></textarea>
+          <button class="ghost" id="g-add">Add</button>
+        </div>
       </div>
       ${GLOSS.length > shown.length ? `<div class="tiny muted" style="margin-top:14px">
         ${GLOSS.length - shown.length} more in the project glossary, not mentioned here.</div>` : ""}
@@ -1258,7 +1262,7 @@ function renderVoiceRail() {
     const rec = byId(el.dataset.edit);
     $("#modal-body").innerHTML = `<h2>Transcript</h2>
       <textarea id="t-edit" rows="10">${esc(rec.transcript || "")}</textarea>
-      <div style="margin-top:12px"><button id="t-save">Save</button></div>`;
+      <div class="row dlg-acts"><button class="ghost" data-close>Cancel</button><button id="t-save">Save</button></div>`;
     modal.showAsDialog();
     $("#t-edit").focus();
     $("#t-save").onclick = async () => {
@@ -1407,14 +1411,15 @@ function renderPapersRail() {
   const linked = new Set((EXP && EXP.papers || []).map(p => p.zotero_key));
   $("#rail").innerHTML = `<div class="ref-body">
     <h3>From your library</h3>
-    <select id="z-coll" style="margin-bottom:6px">
-      <option value="">All ${ZSTATUS.items} items</option>
-      ${ZCOLLS.map(c => `<option value="${esc(c.key)}" ${ZFILTER.coll === c.key ? "selected" : ""}>
-        ${esc(c.name)} (${c.n})</option>`).join("")}
-    </select>
-    <label style="margin:0 0 8px;font-weight:400;font-size:12px">
-      <input type="checkbox" id="z-eng" ${ZFILTER.engaged ? "checked" : ""} style="width:auto">
-      only what I've tagged or annotated</label>
+    <div class="rail-form">
+      <select id="z-coll">
+        <option value="">All ${ZSTATUS.items} items</option>
+        ${ZCOLLS.map(c => `<option value="${esc(c.key)}" ${ZFILTER.coll === c.key ? "selected" : ""}>
+          ${esc(c.name)} (${c.n})</option>`).join("")}
+      </select>
+      <label><input type="checkbox" id="z-eng" ${ZFILTER.engaged ? "checked" : ""}>
+        only what I've tagged or annotated</label>
+    </div>
     <div>
       ${ZITEMS.length ? ZITEMS.map(it => `
         <div class="paper">
@@ -1436,16 +1441,16 @@ function renderPapersRail() {
 
     <div style="margin-top:22px;padding-top:16px;border-top:1px solid var(--rule)">
       <h3>From the field</h3>
-      <textarea id="lit-q" rows="2" placeholder="search terms">${esc(LIT.query)}</textarea>
-      <label style="margin:7px 0 3px;font-weight:400;font-size:12px">
-        <input type="checkbox" id="lit-pp" ${LIT.preprints ? "checked" : ""} style="width:auto">
-        include preprints</label>
-      <label style="margin:0 0 7px;font-weight:400;font-size:12px">
-        <input type="checkbox" id="lit-rev" ${LIT.reviews ? "checked" : ""} style="width:auto">
-        reviews only</label>
-      <div class="row">
-        <button class="ghost sm" id="lit-suggest" style="flex:1">Suggest from record</button>
-        <button class="sm" id="lit-go" style="flex:1">Search</button>
+      <div class="rail-form">
+        <textarea id="lit-q" rows="2" placeholder="search terms">${esc(LIT.query)}</textarea>
+        <label><input type="checkbox" id="lit-pp" ${LIT.preprints ? "checked" : ""}>
+          include preprints</label>
+        <label><input type="checkbox" id="lit-rev" ${LIT.reviews ? "checked" : ""}>
+          reviews only</label>
+        <div class="row">
+          <button class="ghost" id="lit-suggest" style="flex:1">Suggest from record</button>
+          <button id="lit-go">Search</button>
+        </div>
       </div>
       <div class="err tiny" id="lit-err"></div>
       ${LIT.dropped.length ? `<div class="tiny muted" style="margin-top:8px">
@@ -1602,11 +1607,13 @@ function renderConnRail() {
     <div class="err tiny" id="c-err"></div>
     <div style="margin-top:14px">
       <h3>Connect one</h3>
-      <input id="c-name" placeholder="name" style="margin-bottom:5px">
-      <input id="c-endpoint" placeholder="https://... endpoint" style="margin-bottom:5px">
-      <input id="c-key" placeholder="env var holding the key (optional)" style="margin-bottom:5px">
-      <label style="margin:6px 0 4px"><input type="checkbox" id="c-on" style="width:auto"> enabled</label>
-      <button class="ghost sm" id="c-add" style="width:100%">Add</button>
+      <div class="rail-form">
+        <input id="c-name" placeholder="name">
+        <input id="c-endpoint" placeholder="https://... endpoint">
+        <input id="c-key" placeholder="env var holding the key (optional)">
+        <label><input type="checkbox" id="c-on"> enabled</label>
+        <button class="ghost" id="c-add">Add</button>
+      </div>
     </div>
     <div style="margin-top:14px"><h3>Suggested</h3>
       <div id="c-sugg" class="tiny muted"></div></div></div>`;
@@ -1863,7 +1870,7 @@ function renderNewExperiment(parentId) {
       <datalist id="${valueListId(i)}">
         ${vals.map(v => `<option value="${esc(v)}"></option>`).join("")}
       </datalist>
-      <button class="ghost sm" data-x="${i}">&times;</button>
+      <button class="ghost" data-x="${i}" aria-label="Remove">&times;</button>
     </div>`;
   }).join("");
 
@@ -1885,7 +1892,7 @@ function renderNewExperiment(parentId) {
     </datalist>
     <div id="ctx">${rows()}</div>
     <button class="ghost sm" id="ctx-add">+ variable</button>
-    <div style="margin-top:16px"><button id="n-save">Create</button></div>
+    <div class="form-acts"><button id="n-save">Create</button></div>
     <div class="err" id="n-err"></div>
   </div>`;
 
@@ -2132,15 +2139,15 @@ async function openReagent(id) {
             c.source_lot ? `, lot ${esc(c.source_lot)}` : ""}</span>` : ""}
           <button class="link" data-delcomp="${c.id}">remove</button></dd>`).join("")}</dl>`
       : ""}
-    <div class="row" style="margin-top:10px">
-      <input id="comp-name" placeholder="component" style="flex:2">
-      <input id="comp-conc" placeholder="final conc." style="flex:1">
-      <select id="comp-src" style="flex:1.4">
+    <div class="rg-line rg-comp">
+      <input id="comp-name" placeholder="component">
+      <input id="comp-conc" placeholder="final conc.">
+      <select id="comp-src">
         <option value="">made from</option>
         ${REAGENTS.filter(x => x.id !== r.id).map(x =>
           `<option value="${x.id}">${esc(x.name)}</option>`).join("")}
       </select>
-      <button class="ghost sm" id="comp-add">Add</button>
+      <button class="ghost" id="comp-add">Add</button>
     </div>
 
     ${r.used_in.length ? `<div class="small muted" style="margin-top:12px">
@@ -2155,10 +2162,10 @@ async function openReagent(id) {
       <button class="link" data-deluse="${u.id}">undo</button>
     </div>`).join("") : `<div class="small muted">Not logged against anything yet.</div>`}
 
-    <div class="row" style="margin-top:12px">
-      <input id="use-amt" type="number" step="any" placeholder="amount" style="flex:1">
-      <input id="use-note" placeholder="what for" style="flex:2">
-      <button class="ghost sm" id="use-add">Log use${EXP ? " here" : ""}</button>
+    <div class="rg-line rg-use">
+      <input id="use-amt" type="number" step="any" placeholder="amount">
+      <input id="use-note" placeholder="what for">
+      <button class="ghost" id="use-add">Log use${EXP ? " here" : ""}</button>
     </div>
 
     <div class="row" style="margin-top:22px">
@@ -2207,15 +2214,15 @@ function reagentForm(r) {
     <button class="link" id="back-bench2">back to the bench</button>
     <h2 style="margin-top:8px">${r ? "Edit" : "Add"}</h2>
     <label>Name</label><input id="f-name" value="${v("name")}">
-    <div class="ctx-row" style="grid-template-columns:1fr 1fr">
+    <div class="ctx-row rg-2">
       <div><label>Supplier</label><input id="f-supplier" value="${v("supplier")}"></div>
       <div><label>Catalogue</label><input id="f-cat" value="${v("catalogue")}"></div>
     </div>
-    <div class="ctx-row" style="grid-template-columns:1fr 1fr">
+    <div class="ctx-row rg-2">
       <div><label>Lot</label><input id="f-lot" value="${v("lot")}"></div>
       <div><label>Concentration</label><input id="f-conc" value="${v("concentration")}"></div>
     </div>
-    <div class="ctx-row" style="grid-template-columns:1fr 1fr 1fr 1fr">
+    <div class="ctx-row rg-4">
       <div><label>Total</label><input id="f-total" type="number" step="any" value="${v("amount_total")}"></div>
       <div><label>Left</label><input id="f-left" type="number" step="any" value="${v("amount_left")}"></div>
       <div><label>Unit</label><input id="f-unit" value="${v("unit")}"></div>
@@ -2223,12 +2230,12 @@ function reagentForm(r) {
     </div>
     <label>Where you left it</label>
     <input id="f-loc" value="${v("location")}">
-    <div class="ctx-row" style="grid-template-columns:1fr 1fr">
+    <div class="ctx-row rg-2">
       <div><label>Opened</label><input id="f-opened" type="date" value="${v("opened_at")}"></div>
       <div><label>Expires</label><input id="f-exp" type="date" value="${v("expires_at")}"></div>
     </div>
     <label>Notes</label><textarea id="f-notes" rows="2">${v("notes")}</textarea>
-    <div style="margin-top:16px"><button id="f-save">Save</button></div>
+    <div class="form-acts"><button id="f-save">Save</button></div>
     <div class="err" id="f-err"></div>`;
   $("#back-bench2").onclick = openBench;
   $("#f-save").onclick = async () => {
@@ -2303,11 +2310,11 @@ function drawCalc() {
   const field = ([key, label, type, dflt]) => {
     if (type === "molar" || type === "volume") {
       const opts = type === "molar" ? MOLAR_UNITS : VOL_UNITS;
-      return `<div><label style="margin:0 0 4px">${esc(label || "unit")}</label>
+      return `<div><label>${esc(label || "unit")}</label>
         <select data-arg="${key}">${opts.map(u =>
           `<option ${u === dflt ? "selected" : ""}>${u}</option>`).join("")}</select></div>`;
     }
-    return `<div><label style="margin:0 0 4px">${esc(label)}</label>
+    return `<div><label>${esc(label)}</label>
       <input data-arg="${key}" type="${type}" step="any" value="${esc(dflt)}"></div>`;
   };
 
@@ -2631,7 +2638,6 @@ async function setPage(page) {
     return openLab(PROJECT.id, null, tool === "lab-bookings" ? "bookings" : undefined);
   });
 }
-const setTodo = (on) => setPage(on ? "todo" : "notebook");
 $("#btn-todo").onclick = () => setPage("todo");
 $("#pg-notebook").onclick = () => setPage("notebook");
 $("#pg-today").onclick = () => setPage("today");
@@ -2647,7 +2653,7 @@ const CLAUDE_MARK = `<svg class="conn-mark" viewBox="0 0 24 24" aria-hidden="tru
 const OPENAI_MARK = `<svg class="conn-mark fg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg>`;
 const MARKS = { claude: CLAUDE_MARK, openai: OPENAI_MARK };
 // What each Settings tab's "Unlink all" covers: that tab's rows only.
-const UNLINKABLE = { ai: ["claude", "api", "chatgpt", "openai"], connections: ["zotero", "github"] };
+const UNLINKABLE = { ai: ["api", "openai"], connections: ["zotero", "github"] };
 const connRow = (id, icon, name) => `<div class="conn-row" data-conn="${id}">${MARKS[icon] || `<i data-lucide="${icon}"></i>`}<div class="conn-name">${name}</div><div class="conn-state">${SPIN}</div><div class="conn-act"></div></div>`;
 // The AI tab: the four sources a model call can use; the one picked answers (settings ai_source).
 const AI_ROWS = [["claude", "claude", "Claude"], ["api", "key-round", "Anthropic API key"], ["chatgpt", "openai", "ChatGPT"], ["openai", "key-round", "OpenAI API key"]];
@@ -2724,13 +2730,13 @@ async function openSettings() {
   if (SET_TAB === "connections") paintConnections();
 }
 
-// One row's state and its control. act is "unlink", "link", "add", "signin" or empty, so every row lines up.
+// One row's state and its control. act is "unlink", "link", "add", "signin", "signout" or empty, so every row lines up.
 function connState(id, html, act = "") {
   const row = document.querySelector(`[data-conn="${id}"]`);
   if (!row) return null;
   row.querySelector(".conn-state").innerHTML = html;
-  const label = { unlink: "Unlink", link: "Link", add: "Add", signin: "Sign in" }[act];
-  row.querySelector(".conn-act").innerHTML = label ? `<button class="${act === "unlink" ? "quiet" : "ghost"} sm">${label}</button>` : "";
+  const label = { unlink: "Unlink", link: "Link", add: "Add", signin: "Sign in", signout: "Sign out" }[act];
+  row.querySelector(".conn-act").innerHTML = label ? `<button class="${act === "unlink" || act === "signout" ? "quiet" : "ghost"} sm">${label}</button>` : "";
   return row.querySelector(".conn-act button");
 }
 const connOk = (t) => `<span class="conn-ok">${t}</span>`, connOff = (t) => `<span class="conn-off">${t}</span>`;
@@ -2830,17 +2836,27 @@ function paintKeyRow(kind, key) {
 }
 
 // Claude and ChatGPT plans sign in through their own CLI, which opens the browser; the page
-// polls until the account reports signed in, for up to three minutes. Nothing here signs out.
+// polls until the account reports signed in, for up to three minutes. Both sign-ins are
+// Benchcraft's own (see llm.ACCOUNTS), so Sign out leaves the rest of the computer signed in.
 const LOGIN = {};
 async function paintPlan(id) {
   if (LOGIN[id]) return connState(id, connWait("Waiting for browser"));
-  if (platform.isUnlinked(id)) return connToggle(connState(id, connOff("Unlinked"), "link"), id, false);
   const st = await platform.accountStatus(id);
   if (LOGIN[id]) return;
   if (st.installed === false) return connState(id, connOff("Not installed"));
   if (st.ready) {
     const label = id === "claude" && st.plan ? `${esc(st.plan)} plan` : "Signed in";
-    return connToggle(connState(id, connOk(label), "unlink"), id, true);
+    const out = connState(id, connOk(label), "signout");
+    if (out) out.onclick = async () => {
+      const err = $("#set-err");
+      if (err) err.textContent = "";
+      out.disabled = true;
+      connState(id, connWait(""));
+      try { await platform.signOut(id); } catch (e) { if (err) err.textContent = e.detail || e.message; }
+      paintAi(); checkAiReady();
+      if (modal.open && $("#set-ai")) paintPlan(id);
+    };
+    return;
   }
   if (st.waiting) return waitForLogin(id);
   const b = connState(id, connOff("Not signed in"), "signin");
