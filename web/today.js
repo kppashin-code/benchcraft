@@ -104,10 +104,10 @@ function calendarsEditor() {
     <div class="sub-h">Calendar links</div>
     ${links.map((l) => `<div class="row small" style="margin:3px 0">${esc(l.name)}${l.error ? ` <span class="tiny" style="color:var(--amber)">could not be read: ${esc(l.error)}</span>` : ""}<button class="link" data-rmlink="${esc(l.name)}">remove</button></div>`).join("")}
     ${linkErr ? `<p class="tiny muted">Calendar links need the Benchcraft helper on your Mac.</p>` : `
-      <div class="row" style="flex-wrap:wrap;margin-top:6px">
-        <input id="cl-name" placeholder="name, e.g. Oxford" style="width:150px">
-        <input id="cl-url" placeholder="https://… or webcal://… .ics link" style="flex:1;min-width:200px">
-        <button class="ghost sm" id="cl-add">Add</button>
+      <div class="row cal-add">
+        <input id="cl-name" placeholder="name, e.g. Oxford">
+        <input id="cl-url" placeholder="https://… or webcal://… .ics link">
+        <button class="ghost" id="cl-add">Add</button>
       </div>`}
     <div class="err tiny" id="cl-err"></div>
   </div>`;
@@ -119,12 +119,12 @@ function planEditor() {
       <span>${DAYS[p.weekday]}</span><span class="conf">${esc(p.start)}–${esc(p.end)}</span>
       <span class="pill ${p.type === "maker" ? "mk" : ""}">${p.type}</span><span class="small">${esc(p.label || "")}</span>
       <button class="link" data-delplan="${p.id}">remove</button></div>`).join("") : ""}</div>
-    <div class="row" style="flex-wrap:wrap;margin-top:8px">
-      <select id="pl-day" style="width:auto">${DAYS.map((d, i) => `<option value="${i}" ${i === new Date().getDay() ? "selected" : ""}>${d}</option>`).join("")}</select>
-      <input id="pl-start" type="time" value="09:00" style="width:auto"><input id="pl-end" type="time" value="13:00" style="width:auto">
-      <select id="pl-type" style="width:auto"><option value="maker">maker</option><option value="manager">manager</option></select>
-      <input id="pl-label" placeholder="label, optional" style="flex:1;min-width:120px">
-      <button class="ghost sm" id="pl-add">Add</button>
+    <div class="row plan-add">
+      <select id="pl-day">${DAYS.map((d, i) => `<option value="${i}" ${i === new Date().getDay() ? "selected" : ""}>${d}</option>`).join("")}</select>
+      <input id="pl-start" type="time" value="09:00"><input id="pl-end" type="time" value="13:00">
+      <select id="pl-type"><option value="maker">maker</option><option value="manager">manager</option></select>
+      <input id="pl-label" placeholder="label, optional">
+      <button class="ghost" id="pl-add">Add</button>
       <button class="link" id="pl-week">copy to every weekday</button>
     </div>`;
 }

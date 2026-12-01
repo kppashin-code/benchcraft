@@ -442,7 +442,7 @@ route("POST", "/recordings/{id}/transcribe", async ({ id }) => {
   const r = need("recording", id, "recording");
   await upd(r, { transcript_state: "running", transcript_error: "" });
   try {
-    const out = await platform.transcription.run(r.asset_id);
+    const out = await platform.transcription.run(r.asset_id, VOCAB);
     await upd(r, { transcript: out.text, transcript_engine: out.engine, transcript_state: "done", duration_s: r.duration_s ?? out.duration_s ?? null });
   } catch (e) {
     await upd(r, { transcript_state: "failed", transcript_error: e.detail || e.message || "Could not transcribe this memo." });
@@ -1548,6 +1548,31 @@ export async function uploadRecording(eid, file, duration_s = null) {
   });
   return { recording_id: r.id, experiment: exp(eid) };
 }
+
+// Words the transcriber listens for (see lib/voice.js); the page keeps it current.
+let VOCAB = "";
+export const setVocabulary = (s) => { VOCAB = String(s || ""); };
+// Voice: a clip is stored and transcribed first, then the page decides where it goes.
+export async function transcribeClip(file) {
+  if (!/^(audio|video)\//.test(file.type)) fail(`Unsupported file type '${datafiles.suffixOf(file.name)}'`);
+  const asset = await putFile(file);
+  try {
+    const out = await platform.transcription.run(asset.id, VOCAB);
+    return { asset_id: asset.id, filename: file.name, text: out.text || "", engine: out.engine || "", duration_s: out.duration_s ?? null };
+  } catch (e) { await dropFile(asset.id); fail(e.detail || e.message || "Could not transcribe this clip."); }
+}
+// A transcribed clip kept as a memo in an entry.
+export async function attachClip(eid, clip, duration_s = null) {
+  need("experiment", eid, "experiment");
+  const r = await ins("recording", {
+    experiment_id: Number(eid), filename: clip.filename, asset_id: clip.asset_id, duration_s: duration_s ?? clip.duration_s ?? null,
+    transcript: clip.text, transcript_engine: clip.engine, transcript_state: "done", transcript_error: "",
+  });
+  return { recording_id: r.id, experiment: exp(eid) };
+}
+export const dropClip = (clip) => dropFile(clip && clip.asset_id);
+// What the chosen AI makes of one spoken request.
+export const askJSON = (input, check) => ask(input, { json: true, check });
 
 export async function uploadPaper(pid, file) {
   need("project", pid, "project");

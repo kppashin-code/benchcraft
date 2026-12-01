@@ -11,7 +11,7 @@ import subprocess
 import urllib.request
 from pathlib import Path
 
-from benchcraft import literature, zotero
+from benchcraft import google, literature, zotero
 
 
 def zotero_status() -> dict:
@@ -72,6 +72,11 @@ GH = shutil.which("gh") or "/opt/homebrew/bin/gh"
 
 
 def _gh(path: str):
+    # Benchcraft's own GitHub sign-in first (REST over HTTPS), then the `gh` CLI as the fallback.
+    from benchcraft import github_auth
+    tok = github_auth.token()
+    if tok:
+        return github_auth.api(path, tok)
     out = subprocess.run([GH, "api", path], capture_output=True, text=True, timeout=90)
     if out.returncode:
         raise RuntimeError(out.stderr.strip() or "gh api failed")
@@ -164,15 +169,16 @@ def calendar_feed_remove(name: str) -> dict:
 
 
 def calendar_feed_events(date: str) -> dict:
-    import icalendar
-    import recurring_ical_events
-
     day = dt.date.fromisoformat(date)
     start = dt.datetime.combine(day, dt.time.min).astimezone()
     end = start + dt.timedelta(days=1)
     events, errors = [], []
     for f in _feeds():
         try:
+            # Only calendar links need these, so a missing package never hides Google Calendar.
+            import icalendar
+            import recurring_ical_events
+
             req = urllib.request.Request(f["url"], headers={"User-Agent": "Benchcraft/0.1"})
             with urllib.request.urlopen(req, timeout=30) as r:
                 cal = icalendar.Calendar.from_ical(r.read())
@@ -188,6 +194,11 @@ def calendar_feed_events(date: str) -> dict:
                                "start": s.isoformat(), "end": e.isoformat()})
         except Exception as err:
             errors.append({"calendar": f["name"], "error": str(err)[:200]})
+    if google.signed_in():
+        try:
+            events += google.calendar_events(date)
+        except Exception as err:
+            errors.append({"calendar": "Google Calendar", "error": str(err)[:200]})
     events.sort(key=lambda x: x["start"])
     return {"events": events, "errors": errors}
 

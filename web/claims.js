@@ -73,13 +73,13 @@ export function claimRow(c, { ai, evidence, contacts, questions }) {
       <div class="chips cl-pick">${(evidence || []).map((x) => `<span class="chip mini ${on.has(`${x.k}:${x.id}`) ? "on" : ""}" data-ev="${esc(x.k)}:${esc(x.id)}">${esc(x.k)}: ${esc(x.label)}</span>`).join("") || `<span class="tiny muted">Nothing in this entry to link yet.</span>`}</div>
       <label class="tiny">In your own words: why it holds, and how it works</label>
       <textarea rows="2" class="cl-acct-in">${esc(c.my_account || "")}</textarea>
-      <div class="ctx-row" style="grid-template-columns:1fr 1fr 1fr">
+      <div class="ctx-row cl-3">
         <select class="cl-basis">${Object.entries(BASIS).map(([k, l]) => `<option value="${k}" ${c.basis === k ? "selected" : ""}>${l}</option>`).join("")}</select>
         <input class="cl-relied" placeholder="whose result or which paper" value="${esc(c.relied_on || "")}">
         <input class="cl-trust" placeholder="why you trust it" value="${esc(c.why_trust || "")}">
       </div>
       ${(questions || []).length ? `<select class="cl-q"><option value="">answers which question?</option>${questions.map((x) => `<option value="${x.id}" ${x.id === c.question_id ? "selected" : ""}>${esc(x.text)}</option>`).join("")}</select>` : ""}
-      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">
+      <div class="row cl-acts">
         <button class="ghost sm cl-save">Save</button>
         <button class="ghost sm cl-chal">Challenge it</button>
         ${ai ? `<button class="ai sm cl-agent">Have the agent question it</button>` : ""}
@@ -101,9 +101,9 @@ export function renderClaimsCard(exp, ctx) {
   return `<div class="card" id="claims-card">
     <h3>Claims</h3>
     ${list.map((c) => claimRow(c, ctx)).join("")}
-    <details ${list.length ? "" : ""}><summary class="small">Add a claim</summary>
+    <details class="cl-more"><summary class="small">Add a claim</summary>
       <textarea id="cl-new" rows="2" placeholder="one sentence you would defend if asked"></textarea>
-      <button class="ghost sm" id="cl-add" style="margin-top:6px">Add</button>
+      <div class="row cl-acts"><button class="ghost sm" id="cl-add">Add</button></div>
       <div class="err tiny" id="cl-add-err"></div>
     </details>
   </div>`;
@@ -133,11 +133,11 @@ export function wireClaims(root, { pid, experimentId, ask, contacts, done }) {
     })));
     const form = (html, onGo) => {
       const f = $(".cl-form", row);
-      f.innerHTML = html + `<div class="row" style="gap:6px;margin-top:6px"><button class="ghost sm cl-go">Save</button><button class="link cl-x">cancel</button></div>`;
+      f.innerHTML = html + `<div class="row cl-acts"><button class="ghost sm cl-go">Save</button><button class="link cl-x">cancel</button></div>`;
       $(".cl-x", f).onclick = () => { f.innerHTML = ""; };
       $(".cl-go", f).onclick = () => run(() => onGo(f));
     };
-    btn(".cl-chal", () => form(`<div class="ctx-row" style="grid-template-columns:1fr 2fr;margin-top:8px">
+    btn(".cl-chal", () => form(`<div class="ctx-row cl-2">
         <select class="f-by"><option value="me">me, arguing the other side</option><option value="colleague">a colleague</option><option value="reviewer">a reviewer</option></select>
         <input class="f-name" placeholder="who"></div>
         <textarea class="f-text" rows="2" placeholder="the challenge, as they put it"></textarea>`,
@@ -148,7 +148,7 @@ export function wireClaims(root, { pid, experimentId, ask, contacts, done }) {
       (f) => B.api(`/claims/${id}/withdraw`, "POST", { reason: $(".f-why", f).value })));
     btn(".cl-restate", async () => { const r = await ask("What changed, that you stand by it again?"); if (r) run(() => B.api(`/claims/${id}/restate`, "POST", { reason: r })); });
     btn(".cl-ask", () => form(`<select class="f-who"><option value="">pick a contact</option>${(contacts || []).filter((c) => c.email).map((c) => `<option value="${c.id}">${esc(c.name || c.role)} (${esc(c.email)})</option>`).join("")}</select>
-        <input class="f-email" placeholder="or an email address" style="margin-top:5px">`,
+        <input class="f-email" placeholder="or an email address">`,
       async (f) => {
         const out = await B.api(`/claims/${id}/ask`, "POST", { contact_id: $(".f-who", f).value || null, email: $(".f-email", f).value });
         if (out.url) window.open(out.url, "_blank", "noopener");
@@ -207,9 +207,9 @@ async function draw() {
         <span><b>${st.withdrawn}</b> withdrawn, <b>${st.revised}</b> reworded</span></div>
       ${live.map((c) => claimRow(c, { ...CTX, evidence: null, contacts, questions })).join("") || `<p class="small muted">No claims yet.</p>`}
       ${gone.length ? `<details><summary class="small">Withdrawn (${gone.length})</summary>${gone.map((c) => claimRow(c, { ...CTX, evidence: null, contacts, questions })).join("")}</details>` : ""}
-      <details><summary class="small">Add a claim that spans entries</summary>
+      <details class="cl-more"><summary class="small">Add a claim that spans entries</summary>
         <textarea id="cl-new" rows="2" placeholder="one sentence you would defend if asked"></textarea>
-        <button class="ghost sm" id="cl-add" style="margin-top:6px">Add</button><div class="err tiny" id="cl-add-err"></div></details>`;
+        <div class="row cl-acts"><button class="ghost sm" id="cl-add">Add</button></div><div class="err tiny" id="cl-add-err"></div></details>`;
   } else if (VIEW === "owed") {
     inner = st.owed.length ? st.owed.map((o) => `<div class="lab-row"><div><strong>${esc(o.claim)}</strong>
         <div class="tiny muted">${esc(o.by)} &middot; ${o.date}</div><div class="small">${esc(o.text.split("\n")[0])}</div></div>
@@ -224,8 +224,8 @@ async function draw() {
         <span class="lab-acts"><select class="q-st">${QSTATUS.map((s) => `<option ${s === (q.status || "open") ? "selected" : ""}>${s}</option>`).join("")}</select>
         <button class="link q-yield">what it gave me</button></span></div>`).join("") || `<p class="small muted">None yet.</p>`}
       <h3 style="margin-top:16px">Add a question</h3>
-      <input id="q-text" placeholder="the question"><input id="q-why" placeholder="why it matters to you" style="margin-top:5px">
-      <button class="ghost sm" id="q-add" style="margin-top:6px">Add</button>`;
+      <div class="cl-more"><input id="q-text" placeholder="the question"><input id="q-why" placeholder="why it matters to you">
+      <div class="row cl-acts"><button class="ghost sm" id="q-add">Add</button></div></div>`;
   }
   body.innerHTML = `<h2>Claims</h2>
     <div class="chips" style="margin:6px 0 16px">${tabs.map(([k, l]) => `<span class="chip fz-tab ${k === VIEW ? "on" : ""}" data-ct="${k}">${l}</span>`).join("")}</div>
