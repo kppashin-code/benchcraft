@@ -93,12 +93,25 @@ buttons. Do not decorate headings with them.
 ## Layout
 
 - **Sidebar (left, 248px, resizable 200 to 360, collapsible with `[` or ⌘\\).** Holds the
-  project, search, pages (Today, Notebook, To-do), tools, the research log with its folders, and
-  at the bottom the agentic-help switch and storage state.
+  project, search, pages (Today, Notebook, To-do, Voice), tools, the research log with its folders, and
+  at the bottom the Agentic assistance switch and storage state.
 - **Workspace (centre).** A 44px top bar with the breadcrumb (project / folder / entry), the
   cycle stages and compact actions. Below it the content, at most 760px wide for reading.
-- **Panel (right, 320px, toggled with `]`).** Reference, voice, papers, data and tools for the
-  open entry. It is contextual, so it is hidden on Today and To-do.
+- **Entry page.** The title with a one-line summary (state, counts, start date), History, Share and
+  the one main action, `+ Add note`. Below it tabs: Overview, Notes, Advice, Figures, Reading and
+  Claims. Overview shows the question, the latest note, the next step and the latest advice and
+  reading as bordered tiles. Each tab's form stays folded until it is needed.
+- **New entry** is a small quiet `+ New` beside the Research log heading, with New folder beside
+  it. `C` and the palette reach it too.
+- **To-do board.** Cards move by dragging: the card lifts and follows the pointer, a gap opens
+  where it will land, the other cards slide aside and it settles into place (180ms). On touch,
+  press and hold to pick a card up. Alt and an arrow moves the focused card a column.
+- **Panel (right, 320px, toggled with `]`).** Reference, papers, data and tools for the last
+  entry that was open. It stays beside every page.
+- **Voice.** Recording starts from anywhere (the top-bar mic, `R`, ⌘⇧R). The Voice page lists what
+  was said and what it did, each with Undo. It can add, edit, move and delete to-dos, start, open
+  and file entries, set an entry's question, make folders and run any palette command; anything that leaves the app, such as an email, waits
+  for Send. An entry's memos sit under its bench notes.
 - **Below 1080px** the sidebar becomes an overlay drawer and the panel a sheet. Below 640px there
   is one column with a 16px gutter and no horizontal scroll.
 

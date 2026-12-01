@@ -14,7 +14,8 @@ export function setApiKey(k, kind = "api") {
 // deleted, the page just stops using them. backend.js hands in the live list.
 let unlinkedOf = () => [];
 export function setUnlinked(fn) { unlinkedOf = fn; }
-export const isUnlinked = (id) => unlinkedOf().includes(id);
+// The two plans sign out instead of unlinking, so an old entry for them no longer counts.
+export const isUnlinked = (id) => id !== "claude" && id !== "chatgpt" && unlinkedOf().includes(id);
 
 // Which source answers model calls, the settings key ai_source: "claude" (Claude plan),
 // "api" (Anthropic key), "chatgpt" (ChatGPT plan) or "openai" (OpenAI key). Unset, it is the
@@ -110,6 +111,10 @@ export async function accountStatus(provider) {
 export const startLogin = (provider) => call(`/api/web/ai/${encodeURIComponent(provider)}/login`, {
   method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
 });
+// Signs a plan out of Benchcraft only (its own sign-in folder).
+export const signOut = (provider) => call(`/api/web/ai/${encodeURIComponent(provider)}/logout`, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+});
 // Checks a key that is not saved yet by listing the provider's models (no model is run, so a
 // key without access to one model still passes); throws the provider's error when it fails.
 export async function testKey(kind, key) {
@@ -143,7 +148,35 @@ export const transcription = {
     try { return await call("/api/web/transcription"); } catch { return { ready: false, installing: false, missing: [] }; }
   },
   turnOn: () => postJSON("/api/web/transcription/turn-on"),
-  run: (assetId) => postJSON(`/api/web/transcribe/${encodeURIComponent(assetId)}`),
+  cancel: () => postJSON("/api/web/transcription/cancel"),
+  // `prompt`: words to listen for, so names and reagents are spelled right. Never added to the text.
+  run: (assetId, prompt = "") => postJSON(`/api/web/transcribe/${encodeURIComponent(assetId)}`, { prompt }),
+};
+
+// Accounts Benchcraft signs in to itself (Settings > Connections). A status is null when this
+// server has no such endpoint yet, so the row can say so instead of failing.
+const statusOf = async (url) => {
+  if (stand_in || !ON_SERVER) return null;
+  try { return await call(url); } catch { return null; }
+};
+export const google = {
+  status: () => statusOf("/api/web/google"),
+  login: () => postJSON("/api/web/google/login"),
+  logout: () => postJSON("/api/web/google/logout"),
+  // One plain-text email, sent only when the user presses Send on a draft they can see.
+  send: (to, subject, body) => postJSON("/api/web/google/send", { to, subject, body }),
+  // The Desktop client JSON chosen in Settings, sent as read; the server checks and keeps it.
+  setClient: (text) => call("/api/web/google/client", { method: "PUT", headers: { "Content-Type": "application/json" }, body: text }),
+};
+export const github = {
+  status: () => statusOf("/api/web/github"),
+  login: () => postJSON("/api/web/github/login"),
+  logout: () => postJSON("/api/web/github/logout"),
+};
+// A Zotero web API key, for when the Zotero app is not on this computer. Kept by the server.
+export const zotero = {
+  setKey: (key) => call("/api/web/zotero/key", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) }),
+  removeKey: () => call("/api/web/zotero/key", { method: "DELETE" }),
 };
 
 let stand_in = null;

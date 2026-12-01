@@ -25,13 +25,13 @@ const TABS = {
   rotas: { label: "Rota", plural: "rotas", fields: [
     ["task", "Duty", "text", "Hood cleaning, weekend feeding, waste"], ["who", "Who", "text"], ["due", "When", "date"],
     ["repeat", "Repeats", ["", "weekly", "fortnightly", "monthly"]]],
-    row: (r) => `<label class="row" style="margin:0;font-weight:400"><input type="checkbox" data-done="${r.id}" ${r.done ? "checked" : ""} style="width:auto">
+    row: (r) => `<label class="row lab-check"><input type="checkbox" data-done="${r.id}" ${r.done ? "checked" : ""}>
       <span><strong>${esc(r.task)}</strong> ${esc(r.who || "")} <span class="tiny muted">${esc(r.due || "")}${r.repeat ? `, ${esc(r.repeat)}` : ""}</span></span></label>` },
   checklists: { label: "Checks", plural: "checklists", fields: [
     ["name", "Checklist", "text", "Before entering the cell lab"], ["when", "When", "text", "every entry, start of day"],
     ["items", "Items, one per line", "lines"]],
     row: (r) => `<strong>${esc(r.name)}</strong> ${r.when ? `<span class="tiny muted">${esc(r.when)}</span>` : ""}
-      <div class="checks">${(r.items || []).map((it, i) => `<label class="row" style="margin:2px 0;font-weight:400"><input type="checkbox" data-ck="${r.id}" data-i="${i}" style="width:auto"> ${esc(it)}</label>`).join("")}</div>
+      <div class="checks">${(r.items || []).map((it, i) => `<label class="row lab-check"><input type="checkbox" data-ck="${r.id}" data-i="${i}"> ${esc(it)}</label>`).join("")}</div>
       <button class="ghost sm" data-logck="${r.id}">Done for today</button>` },
   approvals: { label: "Approvals", plural: "approvals", fields: [
     ["what", "What needs approving", "text", "New cell line, out-of-hours access"], ["approver", "Who approves", "text"],
@@ -63,21 +63,21 @@ async function load() { ROWS = TAB === "labels" ? [] : await B.api(`/projects/${
 function input([key, label, type, hint], value) {
   const v = value ?? "";
   if (Array.isArray(type)) return `<div><label>${label}</label><select data-f="${key}">${type.map((o) => `<option value="${o}" ${o === v ? "selected" : ""}>${o || "none"}</option>`).join("")}</select></div>`;
-  if (type === "lines") return `<div style="grid-column:1/-1"><label>${label}</label><textarea data-f="${key}" rows="4">${esc(Array.isArray(v) ? v.join("\n") : v)}</textarea></div>`;
+  if (type === "lines") return `<div class="lab-wide"><label>${label}</label><textarea data-f="${key}" rows="4">${esc(Array.isArray(v) ? v.join("\n") : v)}</textarea></div>`;
   return `<div><label>${label}</label><input data-f="${key}" type="${type}" value="${esc(v)}"${hint ? ` placeholder="${esc(hint)}"` : ""}></div>`;
 }
 
 function labels() {
   const line = EXP && (EXP.context || {})["cell line"];
   const passage = EXP && (EXP.context || {}).passage;
-  return `<div class="ctx-row" style="grid-template-columns:repeat(3,1fr)">
+  return `<div class="ctx-row lab-form">
       <div><label>Kind</label><select id="lb-kind"><option value="plate">Plate or flask</option><option value="vial">Frozen vial</option><option value="waste">Waste bottle</option></select></div>
       <div><label>Name or initials</label><input id="lb-name"></div>
       <div><label>Date</label><input id="lb-date" type="date" value="${today()}"></div>
       <div><label>Cell line</label><input id="lb-line" value="${esc(line || "")}"></div>
       <div><label>Passage</label><input id="lb-p" value="${esc(passage || "")}"></div>
       <div><label>Coating or medium</label><input id="lb-coat" placeholder="e.g. Matrigel, hESC grade"></div>
-      <div style="grid-column:1/-1"><label>For waste: contents and hazards</label><input id="lb-waste" placeholder="e.g. 70% ethanol, flammable"></div>
+      <div class="lab-wide"><label>For waste: contents and hazards</label><input id="lb-waste" placeholder="e.g. 70% ethanol, flammable"></div>
     </div>
     <pre class="label-out" id="lb-out"></pre>
     <div class="row"><button class="ghost sm" id="lb-copy">Copy</button><span class="tiny muted" id="lb-msg"></span></div>`;
@@ -94,13 +94,13 @@ function labelText() {
 function draw() {
   const t = TABS[TAB];
   $("#modal-body").innerHTML = `<h2>Lab</h2>
-    <div class="chips" style="margin:6px 0 16px">${ORDER.map((k) => `<span class="chip fz-tab ${k === TAB ? "on" : ""}" data-lt="${k}">${k === "labels" ? "Labels" : TABS[k].label}</span>`).join("")}</div>
+    <div class="chips lab-tabs">${ORDER.map((k) => `<span class="chip fz-tab ${k === TAB ? "on" : ""}" data-lt="${k}">${k === "labels" ? "Labels" : TABS[k].label}</span>`).join("")}</div>
     ${TAB === "labels" ? labels() : `
-      <div class="lab-rows">${ROWS.length ? ROWS.map((r) => `<div class="lab-row">${t.row(r)}
+      <div class="lab-rows">${ROWS.length ? ROWS.map((r) => `<div class="lab-row"><div class="lab-main">${t.row(r)}</div>
         <span class="lab-acts"><button class="link" data-edit="${r.id}">edit</button><button class="link" data-del="${r.id}">remove</button></span></div>`).join("")
         : `<p class="small muted">Nothing here yet.</p>`}</div>
       <h3 style="margin-top:18px">${EDIT ? "Edit" : "Add"}</h3>
-      <div class="ctx-row lab-form" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">
+      <div class="ctx-row lab-form">
         ${t.fields.map((f) => input(f, EDIT ? EDIT[f[0]] : f[2] === "date" && ["requested_on", "due"].includes(f[0]) ? today() : f[0] === "buffer_min" ? 30 : undefined)).join("")}
       </div>
       <div class="row" style="margin-top:10px"><button id="lab-save">${EDIT ? "Save" : "Add"}</button>${EDIT ? `<button class="ghost" id="lab-cancel">Cancel</button>` : ""}</div>`}
