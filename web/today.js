@@ -74,7 +74,7 @@ function dayStrip() {
     ${items.length ? `<div class="strip">
       ${hours.map((h) => `<span class="hr" style="left:${pct(h * 60)}%">${h}</span>`).join("")}
       ${items.map((i) => `<div class="blk ${i.kind}" style="left:${pct(i.start)}%;width:${Math.max(1.5, pct(i.end) - pct(i.start))}%" title="${esc(i.label)}"><span>${esc(i.label)}</span></div>`).join("")}
-    </div>` : `<p class="small muted td-quiet">Nothing planned for ${DAYS[new Date().getDay()]}. Mark your maker and manager time so bench time is protected before the meetings land.</p>`}
+    </div>` : `<p class="small muted td-quiet">Nothing planned for ${DAYS[new Date().getDay()]}.</p>`}
     ${clashes.length ? `<p class="small" style="color:var(--warn);margin:8px 0 0">${clashes.length} meeting${clashes.length > 1 ? "s" : ""} cut${clashes.length > 1 ? "" : "s"} into maker time today: ${clashes.map((c) => esc(c.label)).join(", ")}.</p>` : ""}
     <div class="td-setup">
       <details class="plan-edit"><summary>${ico("calendar-cog")}Set my week</summary><div class="td-setup-body">${planEditor()}</div></details>
@@ -85,7 +85,7 @@ function dayStrip() {
           ${blocks.filter((b) => b.type === "maker").map((b) => `<button class="ghost sm" data-protect="${b.id}">Hold ${esc(b.start)}–${esc(b.end)} on my calendar</button>`).join("")}
           <span class="tiny muted" id="protect-msg"></span>`
         : `<label class="ghost sm ics-btn">Add a .ics file<input type="file" id="ics" accept=".ics,text/calendar" hidden></label>
-          <span class="tiny muted">${EVENTS.length ? `${EVENTS.length} events loaded on this device. ` : ""}Connecting Google Calendar directly is coming; until then, export a .ics file.</span>
+          ${EVENTS.length ? `<span class="tiny muted">${EVENTS.length} events loaded on this device.</span>` : ""}
           ${EVENTS.length ? `<button class="link" id="ics-clear">clear</button>` : ""}`}
         </div>
       </div></details>
@@ -100,16 +100,15 @@ function calendarsEditor() {
   const linkErr = SOURCES.find((x) => x.kind === "link" && !x.name && x.error);
   return `<div class="cal-list">
     ${g.length ? `<div class="sub-h">Google</div>${g.map((c) => `<label class="row" style="margin:3px 0;font-weight:400"><input type="checkbox" data-gcal="${esc(c.id)}" ${c.on ? "checked" : ""} style="width:auto"> ${esc(c.name)}</label>`).join("")}`
-      : `<p class="tiny muted">Connecting Google Calendar directly is coming.</p>`}
+      : ""}
     <div class="sub-h">Calendar links</div>
     ${links.map((l) => `<div class="row small" style="margin:3px 0">${esc(l.name)}${l.error ? ` <span class="tiny" style="color:var(--amber)">could not be read: ${esc(l.error)}</span>` : ""}<button class="link" data-rmlink="${esc(l.name)}">remove</button></div>`).join("")}
-    ${linkErr ? `<p class="tiny muted">Calendar links are read by the Benchcraft helper on your Mac, which answers when Benchcraft is open in the Claude desktop app.</p>` : `
+    ${linkErr ? `<p class="tiny muted">Calendar links need the Benchcraft helper on your Mac.</p>` : `
       <div class="row" style="flex-wrap:wrap;margin-top:6px">
         <input id="cl-name" placeholder="name, e.g. Oxford" style="width:150px">
         <input id="cl-url" placeholder="https://… or webcal://… .ics link" style="flex:1;min-width:200px">
         <button class="ghost sm" id="cl-add">Add</button>
-      </div>
-      <p class="tiny muted" style="margin-top:6px">For a university Outlook that will not connect directly: in Outlook on the web, Settings, Calendar, Shared calendars, Publish a calendar, then copy the ICS link. The link stays on your Mac.</p>`}
+      </div>`}
     <div class="err tiny" id="cl-err"></div>
   </div>`;
 }
@@ -127,8 +126,7 @@ function planEditor() {
       <input id="pl-label" placeholder="label, optional" style="flex:1;min-width:120px">
       <button class="ghost sm" id="pl-add">Add</button>
       <button class="link" id="pl-week">copy to every weekday</button>
-    </div>
-    <p class="tiny muted" style="margin-top:6px">A maker morning and a manager afternoon is a common split: one long stretch for the bench or analysis, meetings batched after.</p>`;
+    </div>`;
 }
 
 const ico = (name) => `<i data-lucide="${name}" aria-hidden="true"></i>`;
@@ -143,7 +141,7 @@ function purposeLine() {
       ? `<span class="td-purpose-text">${esc(p.text)}</span><span class="td-purpose-act">${stale ? "A month on, still true? Revise" : "Revise"}</span>`
       : `<span class="td-purpose-add">${ico("compass")}Say what this work is for</span>`}</summary>
     <div class="td-purpose-edit">
-      ${p ? `<p class="tiny muted">Written ${esc(p.created_at.slice(0, 10))}.</p>` : `<p class="small muted">A sentence or two on what you are trying to find out, and why it matters to you. You can revise it as the work changes your mind.</p>`}
+      ${p ? `<p class="tiny muted">Written ${esc(p.created_at.slice(0, 10))}.</p>` : ""}
       <textarea id="pp-text" rows="2">${esc(p ? p.text : "")}</textarea>
       ${p ? `<input id="pp-why" placeholder="what changed your mind, if anything" style="margin-top:6px">` : ""}
       <button class="sm" id="pp-save" style="margin-top:8px">Save</button>
@@ -183,8 +181,7 @@ function focusBlock() {
   const items = focusItems();
   if (!items.length) return `<section class="td-focus td-focus-empty">
     <span class="fi-ic k-ok">${ico("check")}</span>
-    <div><div class="td-empty-t">Nothing is waiting on you</div>
-    <div class="small muted">Readings waiting on an outcome, challenges to answer, next experiments, low stock and due to-dos land here.</div></div>
+    <div><div class="td-empty-t">Nothing is waiting on you</div></div>
   </section>`;
   const SHOW = 7;
   return `<section class="td-focus">
@@ -206,10 +203,9 @@ function goalsBox() {
     calibration: c.brier_score != null ? `Brier ${c.brier_score} over ${c.resolved_n} outcome${c.resolved_n === 1 ? "" : "s"}; ${c.tracked_confidence_n} readings with a stated confidence` : `${c.tracked_confidence_n} readings with a stated confidence, none resolved yet`,
     record: `${r.with_reading} of ${r.entries} entries have a reading, ${r.resolved} an outcome, ${r.with_data} data or figures`,
     weighing: reasonedPct != null ? `${reasonedPct}% of what you weighed came with a reason` : "nothing weighed yet",
-    writing: "briefs and slides come from the record, so a fuller record makes them better",
     standing: `${T.standing.answerable} of ${T.standing.claims} claims you can answer for; ${T.standing.answered} of ${T.standing.challenges} challenges answered`,
   };
-  return side("Getting better at", "trending-up", goals.map((g) => `<div class="td-row"><div class="td-row-t">${esc(GOAL_LABEL[g] || g)}</div><div class="small muted">${esc(line[g] || "")}</div></div>`).join(""));
+  return side("Getting better at", "trending-up", goals.map((g) => `<div class="td-row"><div class="td-row-t">${esc(GOAL_LABEL[g] || g)}</div>${line[g] ? `<div class="small muted">${esc(line[g])}</div>` : ""}</div>`).join(""));
 }
 
 function sourcesTable(src) {
@@ -233,27 +229,13 @@ function sideBlocks() {
   if ((t.questions || []).length) out.push(side("Questions you are following", "help-circle", t.questions.map((q) => `<div class="td-row"><div class="td-row-t">${esc(q.text)}</div>${q.why ? `<div class="small muted">${esc(q.why)}</div>` : ""}</div>`).join(""), `<button class="link" data-tool="claims-questions">All questions</button>`));
   if (j.surprises.length) out.push(side("Surprises", "sparkle", j.surprises.map((x) => `<div class="td-row"><button class="link td-row-t" data-exp="${x.experiment_id}">${esc(x.title)}</button>
     <div class="small">${esc(x.text)}</div><div class="tiny muted">${esc(x.date)}</div></div>`).join("")
-    + (j.revised_entries ? `<div class="tiny muted" style="margin-top:6px">${j.revised_entries} entr${j.revised_entries === 1 ? "y has" : "ies have"} more than one reading: your view moved.</div>` : "")));
+    + (j.revised_entries ? `<div class="tiny muted" style="margin-top:6px">${j.revised_entries} entr${j.revised_entries === 1 ? "y has" : "ies have"} more than one reading.</div>` : "")));
   if (j.weighed || Object.keys(j.sources || {}).length) out.push(side("How you weigh advice", "scale", sourcesTable(j.sources)
     + (j.weighed ? `<div class="jbar" style="margin-top:10px">${[["moved_reasoned", "moved, with a reason"], ["not_reasoned", "not moved, with a reason"], ["moved_unreasoned", "moved, no reason"], ["not_unreasoned", "not moved, no reason"], ["unsure", "unsure"]].map(([k, l]) => j[k] ? `<span class="jseg ${k}" style="flex:${j[k]}" title="${l}: ${j[k]}"></span>` : "").join("")}</div>` : "")
     + (c.brier_score != null ? `<div class="tiny muted" style="margin-top:6px">Calibration: Brier ${c.brier_score} over ${c.resolved_n} outcome${c.resolved_n === 1 ? "" : "s"}.</div>` : "")));
   const g = goalsBox();
   if (g) out.push(g);
   return out;
-}
-
-// One quiet line for every area with nothing in it, instead of a card each.
-function allClear() {
-  const t = T, j = t.judgment, quiet = [];
-  if (!t.waiting.length) quiet.push("no readings waiting on an outcome");
-  if (!t.standing.owed.length) quiet.push("no challenges to answer");
-  if (!t.low_reagents.length && !t.short_lines.length) quiet.push("stock and vials above their marks");
-  if (!t.due.length && !t.in_progress.length) quiet.push("nothing due on the to-do list");
-  if (!t.bookings.length) quiet.push("no bookings this week");
-  if (!j.surprises.length) quiet.push("no surprises noted");
-  if (!quiet.length) return "";
-  const s = quiet.join(", ");
-  return `<p class="td-clear">${ico("check")}<span>All clear: ${esc(s)}.</span></p>`;
 }
 
 function draw() {
@@ -268,7 +250,6 @@ function draw() {
     ${focusBlock()}
     ${dayStrip()}
     ${sides.length ? `<div class="td-sides">${sides.join("")}</div>` : ""}
-    ${allClear()}
   </div>`;
   wire();
   window.BenchShell?.paintIcons(ROOT);

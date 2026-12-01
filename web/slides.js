@@ -15,7 +15,6 @@ export function openSlides(project, exp, folders, ai) {
   modal.classList.remove("wide");
   const folder = exp && exp.folder_id ? folders.find((f) => f.id === exp.folder_id) : null;
   $("#modal-body").innerHTML = `<h2>Slides</h2>
-    <p class="small muted">Laid out from what you wrote and the data attached to it. Charts are drawn from the files themselves.</p>
     <label>From</label>
     <select id="sl-scope">
       ${exp ? `<option value="exp">This entry: ${esc(exp.title)}</option>` : ""}
@@ -25,7 +24,7 @@ export function openSlides(project, exp, folders, ai) {
     </select>
     <div id="sl-decks"></div>
     ${ai ? `<div style="margin-top:14px"><button class="ai" id="sl-go">Make slides</button></div>`
-      : `<p class="small muted" style="margin-top:14px">Turn on agentic help in the bookmarks bar to make slides.</p>`}
+      : `<p class="small muted" style="margin-top:14px">Agentic help is off.</p>`}
     <div class="err" id="sl-err"></div>
     <div id="sl-out"></div>`;
   if (!modal.open) modal.showModal();

@@ -1,6 +1,6 @@
 # Notes
 
-Kristine Pashin, 3 September 2026.
+The Pashin Collective, 3 September 2026.
 
 ## The idea
 
