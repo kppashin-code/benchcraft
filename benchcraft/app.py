@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
-from . import calc, connectors, datafiles, db, literature, llm, templates, transcribe, web, zotero
+from . import calc, connectors, datafiles, db, github_auth, google, literature, llm, templates, transcribe, web, zotero, zotero_web
 
 app = FastAPI(title="Benchcraft")
 # The server listens on this computer only. Refusing any other Host header stops a web page on
@@ -1421,6 +1421,9 @@ def calibration(project_id: int):
 # files and the model. Mounted last, so every /api route above wins.
 WEB = Path(os.environ.get("BENCHCRAFT_WEB") or Path(__file__).resolve().parent.parent / "web")
 app.include_router(web.router)
+app.include_router(zotero_web.router)
+app.include_router(github_auth.router)
+app.include_router(google.router)
 
 
 class _Revalidated(StaticFiles):

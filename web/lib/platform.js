@@ -148,7 +148,35 @@ export const transcription = {
     try { return await call("/api/web/transcription"); } catch { return { ready: false, installing: false, missing: [] }; }
   },
   turnOn: () => postJSON("/api/web/transcription/turn-on"),
-  run: (assetId) => postJSON(`/api/web/transcribe/${encodeURIComponent(assetId)}`),
+  cancel: () => postJSON("/api/web/transcription/cancel"),
+  // `prompt`: words to listen for, so names and reagents are spelled right. Never added to the text.
+  run: (assetId, prompt = "") => postJSON(`/api/web/transcribe/${encodeURIComponent(assetId)}`, { prompt }),
+};
+
+// Accounts Benchcraft signs in to itself (Settings > Connections). A status is null when this
+// server has no such endpoint yet, so the row can say so instead of failing.
+const statusOf = async (url) => {
+  if (stand_in || !ON_SERVER) return null;
+  try { return await call(url); } catch { return null; }
+};
+export const google = {
+  status: () => statusOf("/api/web/google"),
+  login: () => postJSON("/api/web/google/login"),
+  logout: () => postJSON("/api/web/google/logout"),
+  // One plain-text email, sent only when the user presses Send on a draft they can see.
+  send: (to, subject, body) => postJSON("/api/web/google/send", { to, subject, body }),
+  // The Desktop client JSON chosen in Settings, sent as read; the server checks and keeps it.
+  setClient: (text) => call("/api/web/google/client", { method: "PUT", headers: { "Content-Type": "application/json" }, body: text }),
+};
+export const github = {
+  status: () => statusOf("/api/web/github"),
+  login: () => postJSON("/api/web/github/login"),
+  logout: () => postJSON("/api/web/github/logout"),
+};
+// A Zotero web API key, for when the Zotero app is not on this computer. Kept by the server.
+export const zotero = {
+  setKey: (key) => call("/api/web/zotero/key", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) }),
+  removeKey: () => call("/api/web/zotero/key", { method: "DELETE" }),
 };
 
 let stand_in = null;

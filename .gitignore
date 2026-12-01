@@ -19,3 +19,6 @@ src-tauri/binaries/
 # kept on this computer only
 planning/feedback/
 desktop/brand/options/
+
+# the Google Desktop client shipped with the app (public to Google, still kept out of git)
+desktop/google-client.json

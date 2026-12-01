@@ -34,11 +34,24 @@ def db_path() -> Path:
     return LIBRARY / "zotero.sqlite"
 
 
+def _web():
+    """The web API reader when there is no local library to read, else None. Local always wins."""
+    if db_path().exists():
+        return None
+    from . import zotero_web
+
+    return zotero_web
+
+
 def status() -> dict:
     p = db_path()
     if not p.exists():
-        return {"ready": False, "library": str(LIBRARY),
-                "detail": f"No zotero.sqlite under {LIBRARY}. Set BENCHCRAFT_ZOTERO."}
+        from . import zotero_web
+
+        if zotero_web.saved_key():
+            return zotero_web.status()
+        return {"ready": False, "library": str(LIBRARY), "via": None,
+                "detail": f"No zotero.sqlite under {LIBRARY}. Set BENCHCRAFT_ZOTERO or add a Zotero API key."}
     try:
         with _open() as c:
             n = c.execute(
@@ -46,9 +59,9 @@ def status() -> dict:
                    ON it.itemTypeID = i.itemTypeID AND it.typeName != 'attachment'
                    WHERE i.itemID NOT IN (SELECT itemID FROM deletedItems)"""
             ).fetchone()[0]
-        return {"ready": True, "library": str(LIBRARY), "items": n, "detail": ""}
+        return {"ready": True, "library": str(LIBRARY), "items": n, "detail": "", "via": "local"}
     except Exception as e:
-        return {"ready": False, "library": str(LIBRARY), "detail": str(e)}
+        return {"ready": False, "library": str(LIBRARY), "detail": str(e), "via": "local"}
 
 
 def _open() -> sqlite3.Connection:
@@ -64,6 +77,8 @@ def _open() -> sqlite3.Connection:
 
 
 def collections() -> list[dict]:
+    if w := _web():
+        return w.collections()
     with _open() as c:
         return [
             {"key": r["key"], "name": r["collectionName"], "n": r["n"]}
@@ -142,6 +157,8 @@ def pdf_path(c: sqlite3.Connection, item_id: int) -> Path | None:
 
 
 def items(collection_key: str | None = None, engaged_only: bool = False) -> list[dict]:
+    if w := _web():
+        return w.items(collection_key=collection_key, engaged_only=engaged_only)
     with _open() as c:
         sql = """
             SELECT i.itemID, i.key, it.typeName
@@ -205,6 +222,8 @@ def items(collection_key: str | None = None, engaged_only: bool = False) -> list
 
 
 def item(key: str) -> dict | None:
+    if w := _web():
+        return w.item(key)
     for it in items():
         if it["key"] == key:
             return it
@@ -212,6 +231,8 @@ def item(key: str) -> dict | None:
 
 
 def source_text(key: str, max_chars: int = 60000) -> tuple[str, str]:
+    if w := _web():
+        return w.source_text(key, max_chars)
     with _open() as c:
         row = c.execute("SELECT itemID FROM items WHERE key = ?", (key,)).fetchone()
         if not row:
