@@ -138,7 +138,7 @@ function favourites() {
   const favs = live().filter((t) => t.favorite);
   if (!favs.length) return "";
   return `<div class="td-favs"><span class="td-favlabel">${svg("star")} Favourites</span>${favs.map((t) =>
-    `<button class="td-chip" data-open="${t.id}">${t.icon ? esc(t.icon) + " " : ""}${esc(t.title) || "Untitled"}</button>`).join("")}</div>`;
+    `<button class="chip" data-open="${t.id}">${t.icon ? esc(t.icon) + " " : ""}${esc(t.title) || "Untitled"}</button>`).join("")}</div>`;
 }
 
 function draw() {
@@ -266,7 +266,7 @@ function openPage(id) {
   $("#modal-body").innerHTML = `
     <div class="row" style="align-items:center">${t.icon ? `<span style="font-size:26px">${esc(t.icon)}</span>` : ""}
       <input id="tp-title" class="td-ptitle" value="${esc(t.title)}" placeholder="Untitled" aria-label="Title"></div>
-    <div class="ctx-row" style="grid-template-columns:1fr 1fr 1fr;margin-top:10px">
+    <div class="ctx-row td-pfields">
       <div><label>Status</label><select id="tp-status">${COLS.map(([st, l]) => `<option value="${st}" ${st === t.status ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div><label>Due</label><input id="tp-due" type="date" value="${esc(t.due)}"></div>
       <div><label>Linked entry</label><select id="tp-exp"><option value="">none</option>${EXPS.map((e) => `<option value="${e.id}" ${e.id === t.experiment_id ? "selected" : ""}>${esc(e.title)}</option>`).join("")}</select></div>

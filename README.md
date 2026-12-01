@@ -17,7 +17,9 @@ Benchcraft is one website: the page in `web/`, served by `benchcraft/app.py`.
 Then open http://localhost:8000. Your notebook is kept in `benchcraft-web.db` and
 `data/web-assets/`. To try it with sample data, choose the example project on the welcome page.
 
-The AI uses the Claude plan signed in on this computer (`claude auth login`). To use an API
+The AI uses your Claude or ChatGPT plan, signed in under Settings, AI. Benchcraft keeps
+these sign-ins in `~/.benchcraft/accounts`, apart from the `claude` and `codex` commands' own,
+so signing out in Benchcraft leaves them signed in. To use an API
 key instead, paste it under Settings, AI in the app, or start the server with
 `ANTHROPIC_API_KEY` set. Optional settings: `BENCHCRAFT_BACKEND` (`claude-code` or `api`),
 `BENCHCRAFT_MODEL`, `BENCHCRAFT_CLI_MODEL`, `BENCHCRAFT_CLI_TIMEOUT`.

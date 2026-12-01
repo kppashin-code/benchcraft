@@ -1,6 +1,7 @@
 import importlib.util
 import os
 import shutil
+import sys
 import subprocess
 from pathlib import Path
 
@@ -30,7 +31,9 @@ def status() -> dict:
     if not ffmpeg:
         missing.append("ffmpeg (brew install ffmpeg)")
     if not mlx:
-        missing.append("mlx-whisper (./.venv/bin/pip install -r requirements-voice.txt)")
+        # The desktop app is built without it (desktop/build-server.sh), so there is nothing to install there.
+        missing.append("local transcription, which this build does not include" if getattr(sys, "frozen", False)
+                       else "mlx-whisper (./.venv/bin/pip install -r requirements-voice.txt)")
     return {"ready": False, "engine": None, "missing": missing}
 
 

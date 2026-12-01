@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+from pathlib import Path
 
 import anthropic
 from pydantic import BaseModel, Field, ValidationError
@@ -16,6 +17,23 @@ from pydantic import BaseModel, Field, ValidationError
 # BENCHCRAFT_BACKEND picks one; otherwise the API is used when a key is set and the
 # CLI when it is not.
 CLAUDE_BIN = shutil.which("claude")
+
+# Benchcraft keeps its own Claude and ChatGPT sign-ins, apart from the `claude` and `codex`
+# commands' usual ones: every CLI call here points CLAUDE_CONFIG_DIR or CODEX_HOME at a folder
+# of its own, so signing in or out in Benchcraft leaves the rest of the computer as it was.
+ACCOUNTS = Path(os.environ.get("BENCHCRAFT_ACCOUNTS") or Path.home() / ".benchcraft" / "accounts")
+_DROP = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY")
+
+
+def _cli_env(provider: str) -> dict:
+    home = ACCOUNTS / provider
+    try:
+        home.mkdir(parents=True, exist_ok=True, mode=0o700)
+    except OSError:
+        pass  # the CLI then reports not signed in, or fails in the caller's own error path
+    env = {k: v for k, v in os.environ.items() if k not in _DROP}
+    env["CLAUDE_CONFIG_DIR" if provider == "claude" else "CODEX_HOME"] = str(home)
+    return env
 BACKEND = os.environ.get("BENCHCRAFT_BACKEND") or (
     "api" if os.environ.get("ANTHROPIC_API_KEY") or not CLAUDE_BIN else "claude-code"
 )
@@ -34,13 +52,12 @@ _client: anthropic.Anthropic | None = None
 NO_KEY = (
     "No Anthropic API key. Everything else in Benchcraft works without one; only the "
     "challenge, the definitions and the brief call out. Set ANTHROPIC_API_KEY and restart, "
-    "or sign in with `claude auth login` to use your Claude subscription instead."
+    "or sign in to Claude under Settings, AI to use your Claude subscription instead."
 )
 
 NOT_SIGNED_IN = (
-    "Claude Code is not signed in, so the challenge, the definitions and the brief cannot "
-    "run. In a terminal run `claude auth login`, sign in with your Claude account, then "
-    "try again. Nothing was saved."
+    "Claude is not signed in to Benchcraft, so the challenge, the definitions and the brief "
+    "cannot run. Sign in under Settings, AI, then try again. Nothing was saved."
 )
 
 
@@ -393,13 +410,13 @@ def _record_text(exp: dict, commitment: dict, include_interpretation: bool,
 
 def claude_account() -> dict:
     """Whether the `claude` CLI is signed in, and to which plan (pro, max, ...). Asks the CLI
-    itself, so it reflects `claude auth login` on this computer. The email is not passed on."""
+    itself, on Benchcraft's own sign-in folder. The email is not passed on."""
     if not CLAUDE_BIN:
         return {"installed": False, "signed_in": False, "plan": ""}
     try:
         proc = subprocess.run(
             [CLAUDE_BIN, "auth", "status", "--json"],
-            capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL, env=_cli_env("claude"),
         )
         data = json.loads(proc.stdout or "{}")
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
@@ -457,7 +474,7 @@ def codex_account() -> dict:
     try:
         proc = subprocess.run(
             [CODEX_BIN, "login", "status"],
-            capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL, env=_cli_env("chatgpt"),
         )
         out = f"{proc.stdout}\n{proc.stderr}"
         ok = proc.returncode == 0 and "logged in" in out.lower() and "not logged in" not in out.lower()
@@ -484,7 +501,7 @@ def start_login(provider: str) -> bool:
     if login_waiting(provider):
         return True
     args = [bin_, "auth", "login", "--claudeai"] if provider == "claude" else [bin_, "login"]
-    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")}
+    env = _cli_env(provider)
     _LOGINS[provider] = subprocess.Popen(
         args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         env=env, start_new_session=True,
@@ -500,6 +517,25 @@ def start_login(provider: str) -> bool:
     return True
 
 
+def logout(provider: str) -> None:
+    """Signs Benchcraft's own sign-in out (`claude auth logout` or `codex logout` on its folder). Any sign-in
+    still waiting is stopped first. Raises RuntimeError when the CLI reports a failure."""
+    bin_ = CLAUDE_BIN if provider == "claude" else CODEX_BIN if provider == "chatgpt" else None
+    if not bin_:
+        raise FileNotFoundError(provider)
+    p = _LOGINS.pop(provider, None)
+    if p and p.poll() is None:
+        p.kill()
+    args = [bin_, "auth", "logout"] if provider == "claude" else [bin_, "logout"]
+    try:
+        proc = subprocess.run(args, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL,
+                              env=_cli_env(provider))
+    except (OSError, subprocess.SubprocessError) as e:
+        raise RuntimeError("Sign-out failed.") from e
+    if proc.returncode:
+        raise RuntimeError("Sign-out failed.")
+
+
 def _codex(system: str, user: str, schema: type[BaseModel] | None = None):
     """One turn through `codex exec`: read-only sandbox, no shell, no web search, no plugins, MCP
     servers or user config, nothing saved. The prompt goes in on stdin. With a schema the answer
@@ -508,7 +544,7 @@ def _codex(system: str, user: str, schema: type[BaseModel] | None = None):
         raise RuntimeError("The Codex command was not found. Install the Codex app or CLI first.")
     off = ["shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "image_generation",
            "browser_use", "computer_use", "hooks", "memories", "view_image", "goals"]
-    env = {k: v for k, v in os.environ.items() if k not in ("OPENAI_API_KEY", "CODEX_API_KEY")}
+    env = _cli_env("chatgpt")
     with tempfile.TemporaryDirectory(prefix="benchcraft-codex-") as cwd:
         last = os.path.join(cwd, "answer.txt")
         args = [
@@ -676,7 +712,7 @@ def _cli(system: str, user: str, schema: type[BaseModel] | None = None):
     if schema is not None:
         args += ["--json-schema", json.dumps(schema.model_json_schema())]
     # Without the API key in its environment the CLI falls back to the signed-in account.
-    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+    env = _cli_env("claude")
     with tempfile.TemporaryDirectory(prefix="benchcraft-claude-") as cwd:
         try:
             proc = subprocess.run(
