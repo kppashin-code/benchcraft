@@ -35,6 +35,9 @@ something.
    (⌘K). Everything still works with a mouse or on a touch screen.
 6. **Fast feedback.** Hover, pressed, focus, loading, empty and error states are designed, not
    left to defaults. Loading uses a small inline spinner next to the thing that is waiting.
+7. **Labels, not instructions.** The people using this are researchers. Name a control and
+   stop: no helper lines that explain what a button does or reassure about it. A screen's one
+   main action is large and centred; everything else is quieter.
 
 ## Tokens
 
@@ -65,7 +68,8 @@ Older names (`--ink`, `--paper`, `--rule`, `--cobalt`, `--text` as a font and so
 as aliases at the end of `:root` because page scripts use them in inline styles. Use the names
 above in new code.
 
-**Type.** Inter for everything, Geist Mono for data, lot numbers and code. Sizes run 11, 12, 13,
+**Type.** IBM Plex Sans for everything (chosen 2026-11-30), Geist Mono for data, lot numbers
+and code. Sizes run 11, 12, 13,
 14, 15, 17, 20 and 24px. Body text is 14px in the UI and 15px/1.6 for entry content. Headings
 are no larger than 24px and weigh 600. Labels are 12px, weight 500, in sentence case.
 Uppercase tracking is kept for tiny state tags only.
@@ -123,6 +127,7 @@ and any colour that does not mean something.
 
 ## Before you ship a UI change
 
+0. Show a quick mockup of the change and get a yes before building it.
 1. Check it in light and dark, at 1440, 1024 and 390px wide.
 2. Check every state: hover, focus (keyboard), active, selected, loading, empty, error.
 3. Make sure the action is in the command palette if it is something people do more than once.

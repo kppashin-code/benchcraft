@@ -64,14 +64,13 @@ function input([key, label, type, hint], value) {
   const v = value ?? "";
   if (Array.isArray(type)) return `<div><label>${label}</label><select data-f="${key}">${type.map((o) => `<option value="${o}" ${o === v ? "selected" : ""}>${o || "none"}</option>`).join("")}</select></div>`;
   if (type === "lines") return `<div style="grid-column:1/-1"><label>${label}</label><textarea data-f="${key}" rows="4">${esc(Array.isArray(v) ? v.join("\n") : v)}</textarea></div>`;
-  return `<div><label>${label}${hint ? ` <span class="hint">${esc(hint)}</span>` : ""}</label><input data-f="${key}" type="${type}" value="${esc(v)}"></div>`;
+  return `<div><label>${label}</label><input data-f="${key}" type="${type}" value="${esc(v)}"${hint ? ` placeholder="${esc(hint)}"` : ""}></div>`;
 }
 
 function labels() {
   const line = EXP && (EXP.context || {})["cell line"];
   const passage = EXP && (EXP.context || {}).passage;
-  return `<p class="small muted">Text for a plate, vial or waste bottle, ready to copy onto a label printer or write by hand.</p>
-    <div class="ctx-row" style="grid-template-columns:repeat(3,1fr)">
+  return `<div class="ctx-row" style="grid-template-columns:repeat(3,1fr)">
       <div><label>Kind</label><select id="lb-kind"><option value="plate">Plate or flask</option><option value="vial">Frozen vial</option><option value="waste">Waste bottle</option></select></div>
       <div><label>Name or initials</label><input id="lb-name"></div>
       <div><label>Date</label><input id="lb-date" type="date" value="${today()}"></div>
@@ -81,8 +80,7 @@ function labels() {
       <div style="grid-column:1/-1"><label>For waste: contents and hazards</label><input id="lb-waste" placeholder="e.g. 70% ethanol, flammable"></div>
     </div>
     <pre class="label-out" id="lb-out"></pre>
-    <div class="row"><button class="ghost sm" id="lb-copy">Copy</button><span class="tiny muted" id="lb-msg"></span></div>
-    <p class="tiny muted">For a reused solvent bottle, cross out the original label before applying a waste label.</p>`;
+    <div class="row"><button class="ghost sm" id="lb-copy">Copy</button><span class="tiny muted" id="lb-msg"></span></div>`;
 }
 
 function labelText() {
@@ -124,7 +122,7 @@ function wire() {
     paint();
     $("#lb-copy").onclick = async () => {
       try { await navigator.clipboard.writeText(labelText()); $("#lb-msg").textContent = "copied"; }
-      catch { $("#lb-msg").textContent = "copy did not work here; select the text by hand"; }
+      catch { $("#lb-msg").textContent = "copy did not work here"; }
     };
     return;
   }

@@ -64,7 +64,7 @@ function freezerView() {
               <button class="ghost sm" data-addbox="${s.id}">+ Box</button></div>
           </div>
         </div>
-      </section>`).join("") : `<p class="small muted">Nothing mapped yet. Add the freezer, fridge or tank you use.</p>`}
+      </section>`).join("") : `<p class="small muted">Nothing mapped yet.</p>`}
     <div class="row" style="margin-top:14px;flex-wrap:wrap">
       <input id="fz-sname" placeholder="Freezer name, e.g. -80 A" style="flex:2;min-width:160px">
       <select id="fz-stype" style="flex:1;min-width:110px">${TYPES.map((t) => `<option>${t}</option>`).join("")}</select>
@@ -131,7 +131,7 @@ function pickPanel() {
       <div><label>Cell line</label><select id="fz-line"><option value="">none</option>${LINES.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join("")}</select></div>
       <div><label>Or a reagent</label><select id="fz-reag"><option value="">none</option>${REAGENTS.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select></div>
     </div>
-    <label>What is in it <span class="hint">Free text if it is neither, or extra detail.</span></label><input id="fz-contents">
+    <label>What is in it</label><input id="fz-contents">
     <div class="ctx-row" style="grid-template-columns:1fr 1fr 1fr">
       <div><label>Passage</label><input id="fz-passage"></div>
       <div><label>Frozen on</label><input id="fz-date" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
