@@ -1,8 +1,10 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
+import threading
 
 import anthropic
 from pydantic import BaseModel, Field, ValidationError
@@ -57,13 +59,13 @@ def _call(fn, *a, **kw):
             raise RuntimeError(NO_KEY)
         raise
     except anthropic.AuthenticationError:
-        raise RuntimeError("Your ANTHROPIC_API_KEY was rejected.")
+        raise BadKey("That Anthropic API key was rejected. Check it under Settings, AI.")
     except anthropic.RateLimitError:
-        raise RuntimeError("Rate limited by the API. Wait a moment and try again.")
+        raise RuntimeError("Rate limited by the Anthropic API. Wait a moment and try again.")
     except anthropic.APIConnectionError:
-        raise RuntimeError("Could not reach the API. Check your connection.")
+        raise RuntimeError("Could not reach the Anthropic API. Check your connection.")
     except anthropic.APIStatusError as e:
-        raise RuntimeError(f"API error {e.status_code}. Nothing was saved.")
+        raise RuntimeError(f"Anthropic API error {e.status_code}. Nothing was saved.")
 
 
 class Explanation(BaseModel):
@@ -389,6 +391,271 @@ def _record_text(exp: dict, commitment: dict, include_interpretation: bool,
     return "\n\n".join(parts)
 
 
+def claude_account() -> dict:
+    """Whether the `claude` CLI is signed in, and to which plan (pro, max, ...). Asks the CLI
+    itself, so it reflects `claude auth login` on this computer. The email is not passed on."""
+    if not CLAUDE_BIN:
+        return {"installed": False, "signed_in": False, "plan": ""}
+    try:
+        proc = subprocess.run(
+            [CLAUDE_BIN, "auth", "status", "--json"],
+            capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL,
+        )
+        data = json.loads(proc.stdout or "{}")
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        data = {}
+    return {
+        "installed": True,
+        "signed_in": bool(data.get("loggedIn")),
+        "plan": str(data.get("subscriptionType") or "") if data.get("authMethod") == "claude.ai" else "",
+    }
+
+
+# ---------------------------------------------------------------- ChatGPT through Codex
+# The Codex CLI signs in with a ChatGPT account (`codex login`) and answers headless through
+# `codex exec`, as `claude -p` does for a Claude plan. It is often not on PATH: the Codex app
+# keeps its own copy.
+
+def _find_codex() -> str | None:
+    found = shutil.which("codex")
+    if found:
+        return found
+    home = os.path.expanduser("~")
+    for p in (
+        f"{home}/.codex/plugins/.plugin-appserver/codex-cli/bin/codex",
+        "/Applications/Codex.app/Contents/Resources/codex",
+        "/Applications/ChatGPT.app/Contents/Resources/codex",
+        f"{home}/.local/bin/codex",
+        "/opt/homebrew/bin/codex",
+        "/usr/local/bin/codex",
+    ):
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+CODEX_BIN = _find_codex()
+CODEX_MODEL = os.environ.get("BENCHCRAFT_CODEX_MODEL", "")
+OPENAI_MODEL = os.environ.get("BENCHCRAFT_OPENAI_MODEL", "gpt-5")
+SOURCES = ("claude", "api", "chatgpt", "openai")
+
+
+class BadKey(RuntimeError):
+    """An API key the provider rejected. The message is the provider's, with any key scrubbed."""
+
+
+def _scrub(text: str) -> str:
+    # Provider errors can echo part of a key back ("Incorrect API key provided: sk-...").
+    return re.sub(r"(sk-|eyJ)[A-Za-z0-9._*\-]+", "[key]", text)
+
+
+def codex_account() -> dict:
+    """Whether the Codex CLI is signed in, and how. `codex login status` writes one line such as
+    'Logged in using ChatGPT'; nothing else from it is passed on."""
+    if not CODEX_BIN:
+        return {"installed": False, "signed_in": False, "plan": ""}
+    try:
+        proc = subprocess.run(
+            [CODEX_BIN, "login", "status"],
+            capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL,
+        )
+        out = f"{proc.stdout}\n{proc.stderr}"
+        ok = proc.returncode == 0 and "logged in" in out.lower() and "not logged in" not in out.lower()
+    except (OSError, subprocess.SubprocessError):
+        out, ok = "", False
+    return {"installed": True, "signed_in": ok, "plan": "chatgpt" if ok and "chatgpt" in out.lower() else ""}
+
+
+# One sign-in at a time per provider. The CLI opens the browser itself; its output (which can
+# carry a sign-in URL) goes nowhere.
+_LOGINS: dict[str, subprocess.Popen] = {}
+
+
+def login_waiting(provider: str) -> bool:
+    p = _LOGINS.get(provider)
+    return bool(p and p.poll() is None)
+
+
+def start_login(provider: str) -> bool:
+    """Starts `claude auth login` or `codex login` in the background. False when not installed."""
+    bin_ = CLAUDE_BIN if provider == "claude" else CODEX_BIN if provider == "chatgpt" else None
+    if not bin_:
+        return False
+    if login_waiting(provider):
+        return True
+    args = [bin_, "auth", "login", "--claudeai"] if provider == "claude" else [bin_, "login"]
+    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")}
+    _LOGINS[provider] = subprocess.Popen(
+        args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env=env, start_new_session=True,
+    )
+
+    def reap(p=_LOGINS[provider]):
+        try:
+            p.wait(timeout=300)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+    threading.Thread(target=reap, daemon=True).start()
+    return True
+
+
+def _codex(system: str, user: str, schema: type[BaseModel] | None = None):
+    """One turn through `codex exec`: read-only sandbox, no shell, no web search, no plugins, MCP
+    servers or user config, nothing saved. The prompt goes in on stdin. With a schema the answer
+    is constrained by --output-schema and validated against the same pydantic model."""
+    if not CODEX_BIN:
+        raise RuntimeError("The Codex command was not found. Install the Codex app or CLI first.")
+    off = ["shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "image_generation",
+           "browser_use", "computer_use", "hooks", "memories", "view_image", "goals"]
+    env = {k: v for k, v in os.environ.items() if k not in ("OPENAI_API_KEY", "CODEX_API_KEY")}
+    with tempfile.TemporaryDirectory(prefix="benchcraft-codex-") as cwd:
+        last = os.path.join(cwd, "answer.txt")
+        args = [
+            CODEX_BIN, "exec",
+            "--sandbox", "read-only",
+            "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules",
+            "--color", "never",
+            "-c", 'approval_policy="never"', "-c", 'web_search="disabled"',
+            "-C", cwd, "-o", last,
+        ]
+        for f in off:
+            args += ["--disable", f]
+        if CODEX_MODEL:
+            args += ["-m", CODEX_MODEL]
+        if schema is not None:
+            schema_file = os.path.join(cwd, "schema.json")
+            with open(schema_file, "w") as f:
+                json.dump(strict_schema(schema), f)
+            args += ["--output-schema", schema_file]
+        args.append("-")
+        prompt = f"{system}\n\nDo not run commands or use tools. Answer from the text below alone.\n\n{user}"
+        try:
+            proc = subprocess.run(args, input=prompt, capture_output=True, text=True,
+                                  cwd=cwd, env=env, timeout=CLI_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"ChatGPT took longer than {CLI_TIMEOUT} seconds. Nothing was saved; try again.")
+        answer = open(last).read() if os.path.exists(last) else ""
+    if proc.returncode != 0 or not answer.strip():
+        detail = _scrub(proc.stderr or "").lower()
+        if "login" in detail or "not logged in" in detail or "401" in detail:
+            raise RuntimeError("ChatGPT is not signed in. Sign in under Settings, AI, then try again.")
+        if "usage limit" in detail or "rate limit" in detail:
+            raise RuntimeError("Your ChatGPT plan's usage limit was reached. Wait, then try again.")
+        lines = [ln for ln in _scrub(proc.stderr or "").strip().splitlines() if ln.strip()]
+        raise RuntimeError("ChatGPT did not answer. " + (lines[-1][:300] if lines else f"Exit code {proc.returncode}."))
+    if schema is None:
+        return answer
+    return _validated(schema, answer, "ChatGPT")
+
+
+def check_key(source: str, key: str) -> None:
+    """Whether a key works at all, by listing the provider's models: no model is run, so a key
+    without access to one particular model is not reported as bad. Raises BadKey when the
+    provider rejects the key, RuntimeError when it cannot be reached. The key is not kept."""
+    import urllib.error
+    import urllib.request
+    if source == "openai":
+        url, headers, who = "https://api.openai.com/v1/models", {"Authorization": f"Bearer {key}"}, "OpenAI"
+    elif source == "api":
+        url, who = "https://api.anthropic.com/v1/models?limit=1", "Anthropic"
+        headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
+    else:
+        raise RuntimeError("Only API keys are checked.")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30):
+            return
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read()).get("error", {}).get("message") or ""
+        except (ValueError, AttributeError):
+            msg = ""
+        msg = _scrub(msg)[:300]
+        if e.code in (401, 403):
+            raise BadKey(msg or f"That {who} API key was rejected.")
+        raise RuntimeError(f"{who} API error {e.code}. {msg}".strip())
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise RuntimeError(f"Could not reach the {who} API. Check your connection.")
+
+
+def _openai(system: str, user: str, api_key: str, schema: type[BaseModel] | None = None,
+            want_json: bool = False):
+    """One chat completion on the OpenAI API with the researcher's own key, for this call only.
+    With a schema the answer is held to it (strict json_schema) and validated against the same
+    pydantic model; with want_json alone it is held to a JSON object."""
+    import urllib.error
+    import urllib.request
+    payload = {
+        "model": OPENAI_MODEL,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+    }
+    if schema is not None:
+        payload["response_format"] = {"type": "json_schema", "json_schema": {
+            "name": schema.__name__, "schema": strict_schema(schema), "strict": True}}
+    elif want_json:
+        payload["response_format"] = {"type": "json_object"}
+    body = json.dumps(payload).encode()
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/chat/completions", data=body, method="POST",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=CLI_TIMEOUT) as r:
+            data = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        try:
+            msg = json.loads(e.read()).get("error", {}).get("message") or ""
+        except (ValueError, AttributeError):
+            msg = ""
+        msg = _scrub(msg)[:300]
+        if e.code == 401:
+            raise BadKey(msg or "That OpenAI API key was rejected.")
+        if e.code == 429:
+            raise RuntimeError(msg or "Rate limited by the OpenAI API. Wait a moment and try again.")
+        raise RuntimeError(f"OpenAI API error {e.code}. {msg}".strip())
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise RuntimeError("Could not reach the OpenAI API. Check your connection.")
+    choice = (data.get("choices") or [{}])[0]
+    msg = choice.get("message") or {}
+    if msg.get("refusal"):
+        raise Refused("refused")
+    text = msg.get("content") or ""
+    if schema is None:
+        return text
+    return _validated(schema, text, "OpenAI")
+
+
+def strict_schema(schema: type[BaseModel]) -> dict:
+    """The pydantic model's JSON schema in the strict form OpenAI structured outputs (and so
+    `codex exec --output-schema`) accept: references inlined, every object closed, every
+    property required. Every field in these models is already required."""
+    raw = schema.model_json_schema()
+    defs = raw.pop("$defs", {})
+
+    def walk(n):
+        if isinstance(n, list):
+            return [walk(x) for x in n]
+        if not isinstance(n, dict):
+            return n
+        if "$ref" in n:
+            target = defs[n["$ref"].rsplit("/", 1)[-1]]
+            merged = {**target, **{k: v for k, v in n.items() if k != "$ref"}}
+            return walk(merged)
+        out = {k: walk(v) for k, v in n.items()}
+        if out.get("type") == "object" and "properties" in out:
+            out["additionalProperties"] = False
+            out["required"] = list(out["properties"])
+        return out
+    return walk(raw)
+
+
+def _validated(schema: type[BaseModel], text: str, who: str) -> BaseModel:
+    try:
+        return schema.model_validate(json_from_text(text))
+    except (ValueError, ValidationError):
+        raise RuntimeError(f"{who} did not return the expected structure. Nothing was saved; try again.")
+
+
 def _cli(system: str, user: str, schema: type[BaseModel] | None = None):
     """One turn through the headless `claude` CLI, with no tools, no project
     settings, no MCP servers and no CLAUDE.md, so the model sees only the system
@@ -449,33 +716,79 @@ def _cli(system: str, user: str, schema: type[BaseModel] | None = None):
         raise RuntimeError("Claude did not return the expected structure. Nothing was saved; try again.")
 
 
-def _parse(system: str, user: str, schema: type[BaseModel]) -> BaseModel:
-    if BACKEND == "claude-code":
+def _ai(ai: dict | None) -> tuple[str | None, str | None, str | None]:
+    ai = ai or {}
+    return ai.get("source"), ai.get("api_key"), ai.get("openai_key")
+
+
+def model_label(ai: dict | None = None) -> str:
+    """What answered, for the record: the model behind the source chosen for this request."""
+    source, api_key, _ = _ai(ai)
+    if not source and api_key:
+        source = "api"
+    if source == "claude":
+        return f"claude-code/{CLI_MODEL}"
+    if source == "chatgpt":
+        return f"codex/{CODEX_MODEL or 'default'}"
+    if source == "openai":
+        return f"openai/{OPENAI_MODEL}"
+    if source == "api":
+        return os.environ.get("BENCHCRAFT_MODEL", "claude-opus-5")
+    return MODEL
+
+
+def _ask(system: str, user: str, schema: type[BaseModel] | None = None, ai: dict | None = None,
+         max_tokens: int = 16000):
+    """One request through the source the researcher chose for it ("claude", "api", "chatgpt"
+    or "openai"; see complete()). Returns the validated model when a schema is given, else the
+    text. Keys are used for this call only. Without a source the server's backend answers."""
+    source, api_key, openai_key = _ai(ai)
+    if source == "claude":
         return _cli(system, user, schema)
-    resp = _call(
-        client().messages.parse,
-        model=MODEL,
-        max_tokens=16000,
-        system=system,
-        messages=[{"role": "user", "content": user}],
-        output_format=schema,
-    )
+    if source == "chatgpt":
+        return _codex(system, user, schema)
+    if source == "openai":
+        if not openai_key:
+            raise RuntimeError("No OpenAI API key. Add one under Settings, AI.")
+        try:
+            return _openai(system, user, openai_key, schema=schema)
+        except Refused:
+            raise Refused("OpenAI declined to answer this request. Nothing was saved.")
+    if source == "api" and not api_key:
+        raise RuntimeError("No Anthropic API key. Add one under Settings, AI.")
+    if source is None and not api_key and BACKEND == "claude-code":
+        return _cli(system, user, schema)
+    c = anthropic.Anthropic(api_key=api_key) if api_key else client()
+    model = os.environ.get("BENCHCRAFT_MODEL", "claude-opus-5")
+    msgs = [{"role": "user", "content": user}]
+    if schema is not None:
+        resp = _call(c.messages.parse, model=model, max_tokens=max_tokens, system=system,
+                     messages=msgs, output_format=schema)
+    else:
+        resp = _call(c.messages.create, model=model, max_tokens=max_tokens, system=system,
+                     messages=msgs)
     if resp.stop_reason == "refusal":
-        raise RuntimeError(
+        raise Refused(
             "The model declined to answer this request. Nothing was saved; your "
-            "commitment is untouched. Rephrase the observation and try again."
+            "commitment is untouched. Rephrase and try again."
         )
-    return resp.parsed_output
+    if schema is not None:
+        return resp.parsed_output
+    return "".join(b.text for b in resp.content if b.type == "text")
+
+
+def _parse(system: str, user: str, schema: type[BaseModel], ai: dict | None = None) -> BaseModel:
+    return _ask(system, user, schema, ai)
 
 
 def blind_challenge(exp: dict, commitment: dict, history: list[dict] | None = None,
-                    folder: str = "") -> dict:
+                    folder: str = "", ai: dict | None = None) -> dict:
     user = _record_text(exp, commitment, include_interpretation=False,
                         history=history, folder=folder)
-    return _parse(BLIND_SYSTEM, user, BlindChallenge).model_dump()
+    return _parse(BLIND_SYSTEM, user, BlindChallenge, ai).model_dump()
 
 
-def divergence(exp: dict, commitment: dict, blind: dict) -> dict:
+def divergence(exp: dict, commitment: dict, blind: dict, ai: dict | None = None) -> dict:
     user = "\n\n".join(
         [
             _record_text(exp, commitment, include_interpretation=True),
@@ -483,17 +796,17 @@ def divergence(exp: dict, commitment: dict, blind: dict) -> dict:
             + json.dumps(blind["explanations"], indent=2),
         ]
     )
-    return _parse(DIVERGENCE_SYSTEM, user, Divergence).model_dump()
+    return _parse(DIVERGENCE_SYSTEM, user, Divergence, ai).model_dump()
 
 
-def define_term(term: str, context: str) -> dict:
+def define_term(term: str, context: str, ai: dict | None = None) -> dict:
     user = (
         f"TERM TO DEFINE: {term}\n\n"
         "THE RECORD IT APPEARS IN, so you pick the right sense of the word. Do not describe "
         "this experiment, do not comment on it, and do not mention it in your definition:\n"
         + (context[:6000] or "(no surrounding record)")
     )
-    out = _parse(GLOSSARY_SYSTEM, user, GlossaryOut)
+    out = _parse(GLOSSARY_SYSTEM, user, GlossaryOut, ai)
     for e in out.entries:
         if e.term.strip().lower() == term.strip().lower():
             return e.model_dump()
@@ -502,7 +815,7 @@ def define_term(term: str, context: str) -> dict:
     }
 
 
-def glossary_terms(text: str, known: list[str]) -> list[dict]:
+def glossary_terms(text: str, known: list[str], ai: dict | None = None) -> list[dict]:
     if not text.strip():
         return []
     user = (
@@ -511,17 +824,17 @@ def glossary_terms(text: str, known: list[str]) -> list[dict]:
         + "\n\nRECORD:\n"
         + text[:20000]
     )
-    out = _parse(GLOSSARY_SYSTEM, user, GlossaryOut)
+    out = _parse(GLOSSARY_SYSTEM, user, GlossaryOut, ai)
     return [e.model_dump() for e in out.entries]
 
 
-def paper_digest(title: str, text: str, source: str) -> dict:
+def paper_digest(title: str, text: str, source: str, ai: dict | None = None) -> dict:
     user = (
         f"PAPER: {title}\n"
         f"WHAT YOU WERE GIVEN: {source}\n\n"
         f"TEXT:\n{text}"
     )
-    return _parse(DIGEST_SYSTEM, user, PaperDigest).model_dump()
+    return _parse(DIGEST_SYSTEM, user, PaperDigest, ai).model_dump()
 
 
 class Refused(RuntimeError):
@@ -535,10 +848,23 @@ GENERAL_SYSTEM = (
 )
 
 
-def complete(prompt: str, want_json: bool = True, api_key: str | None = None) -> str:
+def complete(prompt: str, want_json: bool = True, api_key: str | None = None,
+             source: str | None = None, openai_key: str | None = None) -> str:
     """One self-contained request from the web app. The prompt carries its own instructions
-    and output shape. A key passed in (the user's own) is used for this call only and is
-    never stored; otherwise the server's configured backend answers."""
+    and output shape. source is the one the researcher chose in Settings: "claude" (the Claude
+    plan signed in here), "api" (their Anthropic key), "chatgpt" (the ChatGPT plan signed in
+    to Codex here) or "openai" (their OpenAI key). A key passed in is used for this call only
+    and is never stored. Without a source the server's configured backend answers."""
+    if source == "claude":
+        return _cli(GENERAL_SYSTEM, prompt)
+    if source == "chatgpt":
+        return _codex(GENERAL_SYSTEM, prompt)
+    if source == "openai":
+        if not openai_key:
+            raise RuntimeError("No OpenAI API key. Add one under Settings, AI.")
+        return _openai(GENERAL_SYSTEM, prompt, openai_key, want_json=want_json)
+    if source == "api" and not api_key:
+        raise RuntimeError("No Anthropic API key. Add one under Settings, AI.")
     if api_key is None and BACKEND == "claude-code":
         return _cli(GENERAL_SYSTEM, prompt)
     c = anthropic.Anthropic(api_key=api_key) if api_key else client()
@@ -560,7 +886,10 @@ def complete(prompt: str, want_json: bool = True, api_key: str | None = None) ->
     except anthropic.APIConnectionError:
         raise RuntimeError("Could not reach the API. Check your connection.")
     except anthropic.APIStatusError as e:
-        raise RuntimeError(f"API error {e.status_code}. Nothing was saved.")
+        body = e.body if isinstance(e.body, dict) else {}
+        err = body.get("error") if isinstance(body.get("error"), dict) else body
+        msg = _scrub(str((err or {}).get("message") or ""))[:300]
+        raise RuntimeError(f"API error {e.status_code}. {msg or 'Nothing was saved.'}")
     if resp.stop_reason == "refusal":
         raise Refused("refused")
     return "".join(b.text for b in resp.content if b.type == "text")
@@ -584,7 +913,7 @@ def json_from_text(text: str):
             raise ValueError("no JSON object")
 
 
-def supervisor_brief(project: dict, experiments: list[dict]) -> str:
+def supervisor_brief(project: dict, experiments: list[dict], ai: dict | None = None) -> str:
     blocks = []
     for exp in experiments:
         for c in exp["commitments"]:
@@ -614,15 +943,4 @@ def supervisor_brief(project: dict, experiments: list[dict]) -> str:
         f"PROJECT: {project['name']}\n{project['description']}\n\n"
         "=== THE RECORD ===\n\n" + "\n\n---\n\n".join(blocks)
     )
-    if BACKEND == "claude-code":
-        return _cli(BRIEF_SYSTEM, user)
-    resp = _call(
-        client().messages.create,
-        model=MODEL,
-        max_tokens=8000,
-        system=BRIEF_SYSTEM,
-        messages=[{"role": "user", "content": user}],
-    )
-    if resp.stop_reason == "refusal":
-        raise RuntimeError("The model declined to assemble this brief.")
-    return "".join(b.text for b in resp.content if b.type == "text")
+    return _ask(BRIEF_SYSTEM, user, ai=ai, max_tokens=8000)

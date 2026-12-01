@@ -1,5 +1,27 @@
 # Planning
 
+## The target (agreed 2026-11-30)
+
+Benchcraft is a free app you download, like Handy: a lab notebook that helps scientists
+form their own view first, then test it against AI, the literature and their peers.
+
+- **Find and install.** A github.io page with the reasoning, a download button and the
+  source. Mac first, then Windows and Linux. The notebook lives on your computer; no
+  account.
+- **First launch.** Wet lab, dry lab or both; whether figures live in GitHub; which AI
+  (Claude, ChatGPT, Gemini) with your own key. Zotero is found on its own.
+- **Every day.** Today (what needs you, maker and manager time), the Notebook (write,
+  speak or annotate an observation from one place, your reading before the AI's), papers
+  and figures from Zotero and GitHub, the decision graph of runs, and a weekly supervisor
+  brief that becomes slides in your lab's template.
+- **AI can be switched off.** When on, it challenges and adds; it never does the science.
+- **How it feels.** Simple and sleek, everything works, nothing is hard to look at or
+  overwhelming, and it is obvious what to do on every screen. Every UI change is shown as
+  a mockup and agreed before it is built.
+
+Not a website you sign in to (that is a later option, for sync or sharing), and not a
+replacement for every scientific tool.
+
 How Benchcraft goes from an app on one computer to a website other people sign in to. Each
 file is one decision. Open items are marked `[TODO]`; when one is done, tick it and note
 what was decided.
@@ -11,6 +33,7 @@ what was decided.
 | [ai.md](ai.md) | whose Claude account pays for each model call |
 | [hosting.md](hosting.md) | where the website runs |
 | [connectors.md](connectors.md) | Google Drive, Gmail, Calendar and Zotero, which the claude.ai version had |
+| [desktop-app.md](desktop-app.md) | Benchcraft as a downloadable app like Handy, a public repository, a github.io page, more AI providers |
 
 ## Where things stand (2026-11-26)
 

@@ -65,22 +65,24 @@ export function init() {
   })());
 }
 
-// ---------- model calls, on the viewer's own Claude account ----------
+// ---------- model calls, through the source chosen under Settings, AI ----------
 
+// Messages name the source that was asked (Claude, ChatGPT or OpenAI), not always Claude.
 const SAMPLE_ERRORS = {
-  bad_key: "That Anthropic API key was rejected. Check it under Settings, AI, then try again.",
-  offline: "Could not reach the Benchcraft server. Check it is running, then try again.",
-  sampling_disabled: "Claude is not available for this account.",
-  rate_limited: "Claude is busy or your usage limit was reached. Wait a moment and try again.",
-  refused: "The model declined to answer this request. Nothing was saved. Rephrase and try again.",
-  invalid_json: "The answer could not be read as structured output. Nothing was saved. Try again.",
-  session_expired: "Sign in to Claude again, then retry.",
-  prompt_too_large: "This is too much to send at once. Nothing was saved.",
+  bad_key: () => "That API key was rejected. Check it under Settings, AI, then try again.",
+  offline: () => "Could not reach the Benchcraft server. Check it is running, then try again.",
+  sampling_disabled: (who) => `${who} is not available for this account.`,
+  rate_limited: (who) => `${who} is busy or your usage limit was reached. Wait a moment and try again.`,
+  refused: () => "The model declined to answer this request. Nothing was saved. Rephrase and try again.",
+  invalid_json: () => "The answer could not be read as structured output. Nothing was saved. Try again.",
+  session_expired: (who) => `Sign in to ${who} again under Settings, AI, then retry.`,
+  prompt_too_large: () => "This is too much to send at once. Nothing was saved.",
 };
 
 async function ask(input, { json = true, check = null } = {}) {
+  if (platform.ON_SERVER && !platform.modelLinked()) fail("The model chosen under Settings, AI is unlinked or has no key. Link it again there.");
   const sample = await platform.use("sample");
-  if (!sample) fail("This needs Claude, and no model is set up here. Add an Anthropic API key under Settings, AI; everything else works without one.");
+  if (!sample) fail("This needs Claude or ChatGPT, and no model is set up here. Choose one under Settings, AI; everything else works without one.");
   try {
     if (!json) return (await sample(input, { modelTier: "complex" })).text;
     const out = await sample.json(input, { modelTier: "complex" });
@@ -89,7 +91,8 @@ async function ask(input, { json = true, check = null } = {}) {
     return out;
   } catch (e) {
     if (e instanceof HttpError) throw e;
-    fail(SAMPLE_ERRORS[e.code] || e.detail || `The model call failed (${e.code || e.message}). Nothing was saved.`);
+    const known = SAMPLE_ERRORS[e.code];
+    fail((known && known(platform.aiLabel())) || e.detail || `The model call failed (${e.code || e.message}). Nothing was saved.`);
   }
 }
 
@@ -430,25 +433,41 @@ route("GET", "/projects/{pid}/datasets", ({ pid }) => all("dataset").filter((d) 
 route("GET", "/templates", () => [...TEMPLATES, ...all("user_template").map((t) => ({ id: `u${t.id}`, name: t.name, who: t.who || "", mode: "notebook", context: t.context || {}, protocol: t.protocol || [], glossary: t.glossary || [], caution: t.caution || "", mine: true }))]);
 route("POST", "/calc", (_, b) => { try { return calc.run(b.kind, b.args || {}); } catch (e) { fail(e.message); } });
 
-route("GET", "/transcription/status", () => ({
-  ready: false, engine: "",
-  missing: ["Dictate straight into any box with Handy, which transcribes on your Mac.", "Uploaded memos are kept with the entry; type or paste their transcript yourself."],
-}));
+route("GET", "/transcription/status", () => platform.transcription.status());
+route("POST", "/transcription/turn-on", () => platform.transcription.turnOn());
 route("DELETE", "/recordings/{id}", async ({ id }) => { const r = need("recording", id, "recording"); await dropFile(r.asset_id); await del(r); return exp(r.experiment_id); });
-route("POST", "/recordings/{id}/transcribe", () => fail("Automatic transcription now happens on your Mac with Handy. Play the memo with Handy listening, or type the transcript."));
+// Word for word, never summarised. Waits for the transcript; the page shows the memo as
+// transcribing meanwhile.
+route("POST", "/recordings/{id}/transcribe", async ({ id }) => {
+  const r = need("recording", id, "recording");
+  await upd(r, { transcript_state: "running", transcript_error: "" });
+  try {
+    const out = await platform.transcription.run(r.asset_id);
+    await upd(r, { transcript: out.text, transcript_engine: out.engine, transcript_state: "done", duration_s: r.duration_s ?? out.duration_s ?? null });
+  } catch (e) {
+    await upd(r, { transcript_state: "failed", transcript_error: e.detail || e.message || "Could not transcribe this memo." });
+  }
+  return exp(r.experiment_id);
+});
 route("PUT", "/recordings/{id}/transcript", async ({ id }, b) => {
   const r = need("recording", id, "recording");
   await upd(r, { transcript: b.transcript, transcript_engine: "edited by hand", transcript_state: "done" });
   return exp(r.experiment_id);
 });
 
-route("GET", "/settings", () => ({ ai: false, ...(all("setting")[0] || {}) }));
+route("GET", "/settings", () => ({ ai: false, unlinked: [], ...(all("setting")[0] || {}) }));
+// Unlinked accounts are a local preference; platform.js and zot() stop using them.
+const unlinked = () => (all("setting")[0] || {}).unlinked || [];
+platform.setUnlinked(unlinked);
+platform.setSourceOf(() => (all("setting")[0] || {}).ai_source || "");
 route("PUT", "/settings", async (_, b) => {
   const old = all("setting")[0];
   const f = { updated_at: now() };
   if ("ai" in b) f.ai = !!b.ai;
   if ("profile" in b) f.profile = b.profile;
   if ("onboarded" in b) f.onboarded = !!b.onboarded;
+  if ("unlinked" in b) f.unlinked = [...new Set((b.unlinked || []).map(String))];
+  if ("ai_source" in b && platform.SOURCES.includes(b.ai_source)) f.ai_source = b.ai_source;
   if (old) await upd(old, f); else await ins("setting", f);
   return all("setting")[0];
 });
@@ -471,7 +490,7 @@ route("POST", "/experiments/{id}/challenge", async ({ id }) => {
   const c = { aim: last ? last.aim : "", expected: last ? last.expected : "", observed: last ? last.observed : "(nothing summarised yet; the bench notes are the record)" };
   const f = get("folder", e.folder_id);
   const blind = await ask(P.blindInput(e, c, folderHistory(recs, e.id), f ? f.name : "", earlierOpinions(e)), { check: P.checkBlind });
-  await insChained("challenge", { experiment_id: e.id, commitment_id: null, model: "Claude", blind, divergence: null, created_at: now() });
+  await insChained("challenge", { experiment_id: e.id, commitment_id: null, model: platform.aiLabel(), blind, divergence: null, created_at: now() });
   return exp(id);
 });
 route("POST", "/commitments/{id}/challenge", async ({ id }) => {
@@ -480,7 +499,7 @@ route("POST", "/commitments/{id}/challenge", async ({ id }) => {
   const f = get("folder", e.folder_id);
   const blind = await ask(P.blindInput(e, c, folderHistory(recs, e.id), f ? f.name : "", earlierOpinions(e)), { check: P.checkBlind });
   const div = await ask(P.divergenceInput(e, c, blind), { check: P.checkDivergence });
-  await insChained("challenge", { commitment_id: c.id, model: "Claude", blind, divergence: div, created_at: now() });
+  await insChained("challenge", { commitment_id: c.id, model: platform.aiLabel(), blind, divergence: div, created_at: now() });
   return exp(c.experiment_id);
 });
 route("POST", "/experiments/{id}/commitments", async ({ id }, b) => {
@@ -530,7 +549,7 @@ route("POST", "/projects/{pid}/glossary/define", async ({ pid }, b) => {
 });
 
 route("GET", "/connectors/suggested", () => [
-  { name: "OrganoidAgent (Zitnik Lab)", endpoint: "", key_env: "", note: "Outside services reach Benchcraft through the connectors on your Claude account. Add the lab's connector there, and it will show up here." },
+  { name: "OrganoidAgent (Zitnik Lab)", endpoint: "", key_env: "", note: "" },
 ]);
 route("GET", "/projects/{pid}/connectors", ({ pid }) => all("connector").filter((c) => c.project_id === Number(pid)).sort((a, b) => a.name.localeCompare(b.name)));
 route("POST", "/projects/{pid}/connectors", async ({ pid }, b) => {
@@ -578,19 +597,23 @@ route("POST", "/literature/search", async (_, b) => zot("literature_search", { q
 const ZOTERO = "host:benchcraft-local";
 async function zot(tool, args = {}) {
   const m = await platform.use("mcp");
-  if (!m) fail("Zotero is not connected to Benchcraft yet. Drop a paper's PDF in instead.");
+  const what = tool.startsWith("github") ? "GitHub" : tool.startsWith("calendar") ? "Your calendar links" : tool.startsWith("literature") ? "Literature search" : "Zotero";
+  if (!m) fail(`${what} is only reachable when Benchcraft runs on your computer.`);
+  const account = tool.startsWith("github") ? "github" : tool.startsWith("zotero") ? "zotero" : "";
+  if (account && platform.isUnlinked(account)) fail(`${what} is unlinked. Link it again under Settings, Connections.`);
   try {
     const r = await m.callTool(ZOTERO, tool, args);
     return r.payload ?? JSON.parse(r.content?.[0]?.text || "null");
   } catch (e) {
     if (e instanceof HttpError) throw e;
-    if (e.code === "server_not_connected") fail("The local helper is not running. Open Benchcraft in the Claude desktop app, where the helper is set up.");
-    if (e.code === "not_granted" || e.code === "approval_required") fail("Benchcraft was not allowed to read Zotero in this view. Allow it from the artifact's permissions menu.");
-    fail(`Zotero could not be read (${e.code || e.message}).`);
+    if (e.code === "server_not_connected") fail("Could not reach Benchcraft on this computer. Is it still running?");
+    if (e.code === "not_available") fail(`${what} was not found on this computer. ${e.message}`);
+    fail(`${what} could not be read: ${e.message}`);
   }
 }
 const withFlags = (items) => { const dg = digestKeys(), nt = notedKeys(); return items.map((it) => ({ ...it, has_digest: dg.has(it.key), has_my_note: nt.has(it.key) })); };
 route("GET", "/zotero/status", async () => {
+  if (platform.isUnlinked("zotero")) return { ready: false, unlinked: true, detail: "Zotero is unlinked." };
   try { return await zot("zotero_status"); } catch (e) { return { ready: false, detail: e.message }; }
 });
 route("GET", "/zotero/collections", async () => (await zot("zotero_collections")).collections || []);
@@ -624,7 +647,7 @@ route("POST", "/papers/{key}/digest", async ({ key }) => {
   }
   const d = await ask(P.digestInput(it.title, text, source), { check: P.checkDigest });
   const old = all("paper_digest").find((x) => x.zotero_key === key);
-  const fields = { zotero_key: key, main_claim: d.main_claim, experiments: d.experiments || [], methods: d.methods || [], limitations: d.limitations || [], source, model: "Claude", created_at: now() };
+  const fields = { zotero_key: key, main_claim: d.main_claim, experiments: d.experiments || [], methods: d.methods || [], limitations: d.limitations || [], source, model: platform.aiLabel(), created_at: now() };
   if (old) await upd(old, fields); else await ins("paper_digest", fields);
   return getPaper(key);
 });
@@ -1436,7 +1459,7 @@ route("POST", "/claims/{id}/agent_challenge", async ({ id }) => {
   const qn = c.question_id ? get("question", c.question_id) : null;
   const e = c.experiment_id ? exp(c.experiment_id) : null;
   const out = await ask(P.claimChallengeInput(c, e, claimSources(c), earlier, qn ? qn.text : ""), { check: P.checkClaimChallenge });
-  await claimEvent(c, "challenged", { by_type: "agent", by_name: "Claude", text: out.questions.join("\n"), weakest_link: out.weakest_link, would_withdraw_if: out.would_withdraw_if, on_earlier: out.on_earlier });
+  await claimEvent(c, "challenged", { by_type: "agent", by_name: platform.aiLabel(), text: out.questions.join("\n"), weakest_link: out.weakest_link, would_withdraw_if: out.would_withdraw_if, on_earlier: out.on_earlier });
   return claimOut(c);
 });
 route("POST", "/claim_events/{id}/answer", async ({ id }, b) => {
@@ -1515,12 +1538,12 @@ export async function uploadDataset(eid, file, kind) {
   return { dataset_id: d.id, experiment: exp(e.id) };
 }
 
-export async function uploadRecording(eid, file) {
+export async function uploadRecording(eid, file, duration_s = null) {
   need("experiment", eid, "experiment");
   if (!/^(audio|video)\//.test(file.type)) fail(`Unsupported file type '${datafiles.suffixOf(file.name)}'`);
   const asset = await putFile(file);
   const r = await ins("recording", {
-    experiment_id: Number(eid), filename: file.name, asset_id: asset.id, duration_s: null,
+    experiment_id: Number(eid), filename: file.name, asset_id: asset.id, duration_s,
     transcript: "", transcript_engine: "", transcript_state: "pending", transcript_error: "",
   });
   return { recording_id: r.id, experiment: exp(eid) };

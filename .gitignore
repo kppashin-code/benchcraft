@@ -7,3 +7,15 @@ audio/
 papers/
 data/
 benchcraft-web.db*
+
+# desktop app build output
+node_modules/
+build/
+src-tauri/target/
+src-tauri/server/
+src-tauri/gen/
+src-tauri/binaries/
+
+# kept on this computer only
+planning/feedback/
+desktop/brand/options/

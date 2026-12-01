@@ -1,0 +1,13 @@
+{
+  "name": "benchcraft-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "server": "bash desktop/build-server.sh",
+    "tauri": "tauri",
+    "app": "bash desktop/build-server.sh && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.4"
+  }
+}

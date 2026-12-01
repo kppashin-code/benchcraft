@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&family=Geist+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Geist+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="benchcraft.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
@@ -21,7 +21,7 @@
 <div class="app">
   <aside class="sidebar" aria-label="Navigation">
     <div class="sb-head">
-      <div class="sb-brand"><img src="logo-mark.png" alt=""><span>Benchcraft</span></div>
+      <div class="sb-brand"><img class="mark-light" src="logo-mark-clear.png" alt=""><img class="mark-dark" src="logo-mark.png" alt=""><span>Benchcraft</span></div>
       <button class="icon" id="btn-collapse" title="Hide sidebar  [" aria-label="Hide sidebar"><i data-lucide="panel-left"></i></button>
     </div>
     <div class="sb-search-wrap">
@@ -65,7 +65,7 @@
 
     <div class="sb-foot">
       <button class="nav-item" id="btn-settings" data-opens-page><i data-lucide="settings"></i><span class="nav-text">Settings</span></button>
-      <button class="nav-item" id="btn-ai" aria-pressed="false"><i data-lucide="sparkles"></i><span class="nav-text">Agentic help</span><span class="switch" aria-hidden="true"></span></button>
+      <button class="nav-item" id="btn-ai" aria-pressed="false"><i data-lucide="bot"></i><span class="nav-text">Agentic help</span><span class="switch" aria-hidden="true"></span></button>
       <div class="sb-status"><span class="chainmark" id="chain"></span><span id="where"></span></div>
     </div>
     <div class="sb-resize" aria-hidden="true" title="Drag to resize, double-click to reset"></div>
