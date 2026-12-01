@@ -1,19 +1,31 @@
 import json
+import os
 import re
 import shutil
 import threading
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel, Field
 
 from . import calc, connectors, datafiles, db, literature, llm, templates, transcribe, web, zotero
 
 app = FastAPI(title="Benchcraft")
+# The server listens on this computer only. Refusing any other Host header stops a web page on
+# a domain that re-resolves to 127.0.0.1 (DNS rebinding) from reading or writing the notebook.
+# The port is not part of the match, so the desktop app's random port and :8000 both pass.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 AUDIO_TYPES = {".mp3", ".m4a", ".wav", ".aac", ".ogg", ".flac", ".mp4", ".mov"}
+
+
+def _model_failed(e: RuntimeError):
+    """A model call failed: a rejected key is a 401, anything else a 502. Any key the provider
+    echoed back is scrubbed from the message."""
+    raise HTTPException(401 if isinstance(e, llm.BadKey) else 502, llm._scrub(str(e)))
 
 
 @app.on_event("startup")
@@ -769,7 +781,7 @@ def lock_commitment(experiment_id: int, body: CommitmentIn):
 
 
 @app.post("/api/commitments/{commitment_id}/challenge")
-def run_challenge(commitment_id: int):
+def run_challenge(commitment_id: int, ai: dict = Depends(web.ai_choice)):
     commitment = db.row("SELECT * FROM commitments WHERE id = ?", (commitment_id,))
     if not commitment:
         raise HTTPException(404, "No such commitment")
@@ -777,14 +789,14 @@ def run_challenge(commitment_id: int):
     history = db.folder_history(exp["id"])
     folder = db.folder_name(exp["id"])
     try:
-        blind = llm.blind_challenge(exp, commitment, history=history, folder=folder)
-        div = llm.divergence(exp, commitment, blind)
+        blind = llm.blind_challenge(exp, commitment, history=history, folder=folder, ai=ai)
+        div = llm.divergence(exp, commitment, blind, ai=ai)
     except RuntimeError as e:
-        raise HTTPException(502, str(e))
+        _model_failed(e)
     db.insert(
         """INSERT INTO challenges (commitment_id, model, blind_json, divergence_json, created_at)
            VALUES (?, ?, ?, ?, ?)""",
-        (commitment_id, llm.MODEL, json.dumps(blind), json.dumps(div), db.now()),
+        (commitment_id, llm.model_label(ai), json.dumps(blind), json.dumps(div), db.now()),
     )
     return db.experiment_bundle(commitment["experiment_id"])
 
@@ -848,7 +860,7 @@ def delete_glossary(entry_id: int):
 
 
 @app.post("/api/projects/{project_id}/glossary/detect")
-def detect_glossary(project_id: int):
+def detect_glossary(project_id: int, ai: dict = Depends(web.ai_choice)):
     exps = [
         db.experiment_bundle(e["id"])
         for e in db.rows("SELECT id FROM experiments WHERE project_id = ?", (project_id,))
@@ -856,9 +868,9 @@ def detect_glossary(project_id: int):
     text = "\n".join(db.experiment_text(e) for e in exps)
     known = [g["term"] for g in get_glossary(project_id)]
     try:
-        found = llm.glossary_terms(text, known)
+        found = llm.glossary_terms(text, known, ai=ai)
     except RuntimeError as e:
-        raise HTTPException(502, str(e))
+        _model_failed(e)
     for entry in found:
         db.execute(
             """INSERT INTO glossary (project_id, term, plain, source, created_at)
@@ -952,7 +964,7 @@ def call_connector(connector_id: int, body: ConnectorCallIn):
 
 
 @app.post("/api/projects/{project_id}/glossary/define")
-def define_term(project_id: int, body: DefineIn):
+def define_term(project_id: int, body: DefineIn, ai: dict = Depends(web.ai_choice)):
     term = body.term.strip()
     if not term or len(term) > 80:
         raise HTTPException(422, "Select a word or short phrase.")
@@ -968,9 +980,9 @@ def define_term(project_id: int, body: DefineIn):
         if exp:
             context = db.experiment_text(exp)
     try:
-        entry = llm.define_term(term, context)
+        entry = llm.define_term(term, context, ai=ai)
     except RuntimeError as e:
-        raise HTTPException(502, str(e))
+        _model_failed(e)
     db.execute(
         """INSERT INTO glossary (project_id, term, plain, source, created_at)
            VALUES (?, ?, ?, 'ai', ?)
@@ -1220,7 +1232,7 @@ def get_paper(key: str):
 
 
 @app.post("/api/papers/{key}/digest")
-def make_digest(key: str):
+def make_digest(key: str, ai: dict = Depends(web.ai_choice)):
     up = _uploaded(key)
     if up:
         it = up
@@ -1244,9 +1256,9 @@ def make_digest(key: str):
         except zotero.Unavailable as e:
             raise HTTPException(503, str(e))
     try:
-        d = llm.paper_digest(it["title"], text, source)
+        d = llm.paper_digest(it["title"], text, source, ai=ai)
     except RuntimeError as e:
-        raise HTTPException(502, str(e))
+        _model_failed(e)
     db.execute(
         """INSERT INTO paper_digests
            (zotero_key, main_claim, experiments, methods, limitations, source, model, created_at)
@@ -1256,7 +1268,7 @@ def make_digest(key: str):
              methods = excluded.methods, limitations = excluded.limitations,
              source = excluded.source, model = excluded.model, created_at = excluded.created_at""",
         (key, d["main_claim"], json.dumps(d["experiments"]), json.dumps(d["methods"]),
-         json.dumps(d["limitations"]), source, llm.MODEL, db.now()),
+         json.dumps(d["limitations"]), source, llm.model_label(ai), db.now()),
     )
     return get_paper(key)
 
@@ -1294,7 +1306,7 @@ def unlink_paper(experiment_id: int, key: str):
 
 
 @app.get("/api/projects/{project_id}/brief")
-def supervisor_brief(project_id: int):
+def supervisor_brief(project_id: int, ai: dict = Depends(web.ai_choice)):
     project = db.row("SELECT * FROM projects WHERE id = ?", (project_id,))
     if not project:
         raise HTTPException(404, "No such project")
@@ -1305,9 +1317,9 @@ def supervisor_brief(project_id: int):
         )
     ]
     try:
-        return {"markdown": llm.supervisor_brief(project, exps)}
+        return {"markdown": llm.supervisor_brief(project, exps, ai=ai)}
     except RuntimeError as e:
-        raise HTTPException(502, str(e))
+        _model_failed(e)
 
 
 @app.get("/api/projects/{project_id}/graph")
@@ -1407,7 +1419,7 @@ def calibration(project_id: int):
 
 # The web app: everything in web/ is the page, and benchcraft/web.py gives it storage,
 # files and the model. Mounted last, so every /api route above wins.
-WEB = Path(__file__).resolve().parent.parent / "web"
+WEB = Path(os.environ.get("BENCHCRAFT_WEB") or Path(__file__).resolve().parent.parent / "web")
 app.include_router(web.router)
 
 

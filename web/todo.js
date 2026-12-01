@@ -82,7 +82,7 @@ function board() {
         <div class="td-card${t.kind_of === "divider" ? " divider" : ""}" draggable="${EDITING !== t.id}" data-id="${t.id}" tabindex="0">
           <div class="td-t">${cardTitle(t)}</div>${meta(t)}${tools(t)}
         </div>`).join("")}</div>
-      <div class="td-add"><button class="td-new" data-new="${st}">+ New task</button><button class="link td-newdiv" data-newdiv="${st}">divider</button></div>
+      <button class="td-new" data-new="${st}">+ New task</button>
     </section>`).join("")}</div>`;
 }
 
@@ -178,10 +178,11 @@ function menuItems(t) {
     { icon: "move", label: "Move to", sub: "move" },
     { icon: "trash", label: "Move to trash", hint: "Del", run: () => save(t.id, { trashed: true }) },
   ];
-  return items.filter((i) => !(t.kind_of === "divider" && ["Edit icon", "Open", "Copy text"].includes(i.label)));
+  return items.filter((i) => !(t.kind_of === "divider" && ["Edit icon", "Open", "Copy text", "Duplicate"].includes(i.label)));
 }
 
-const duplicate = (t) => create({ title: t.title + (t.kind_of === "divider" ? "" : " (copy)"), body: t.body, due: t.due, icon: t.icon, kind_of: t.kind_of, status: t.status, experiment_id: t.experiment_id, position: t.position + 0.001 });
+// Older data may hold dividers; they still render, but no new ones are made, not even by duplicating.
+const duplicate = async (t) => { if (t.kind_of !== "divider") await create({ title: t.title + " (copy)", body: t.body, due: t.due, icon: t.icon, kind_of: t.kind_of, status: t.status, experiment_id: t.experiment_id, position: t.position + 0.001 }); };
 
 function openMenu(id, anchor) {
   closeMenu();
@@ -287,20 +288,20 @@ function openPage(id) {
   $("#tp-del").onclick = async () => { await save(id, { trashed: true }); modal.close(); draw(); };
 }
 
-async function newInline(st, divider) {
+async function newInline(st) {
   const host = ROOT.querySelector(`[data-new="${st}"]`);
   const input = document.createElement("input");
   input.className = "td-input";
-  input.placeholder = divider ? "Divider label, like TUESDAY" : "Name the task, then press Enter";
+  input.placeholder = "Name the task, then press Enter";
   host.replaceWith(input);
   input.focus();
   let done = false;
   const commit = async (again) => {
     if (done) return; done = true;
     const title = input.value.trim();
-    if (title || divider) await create({ title, status: st, kind_of: divider ? "divider" : "task" });
+    if (title) await create({ title, status: st, kind_of: "task" });
     draw();
-    if (again && title && !divider) newInline(st, false);
+    if (again && title) newInline(st);
   };
   input.onkeydown = (e) => { if (e.key === "Enter") commit(true); if (e.key === "Escape") { done = true; draw(); } };
   input.onblur = () => commit(false);
@@ -314,8 +315,7 @@ function wire() {
     try { localStorage.setItem("bc.todoView", VIEW); } catch { /* storage blocked */ }
     draw();
   });
-  ROOT.querySelectorAll("[data-new]").forEach((b) => b.onclick = () => newInline(b.dataset.new, false));
-  ROOT.querySelectorAll("[data-newdiv]").forEach((b) => b.onclick = () => newInline(b.dataset.newdiv, true));
+  ROOT.querySelectorAll("[data-new]").forEach((b) => b.onclick = () => newInline(b.dataset.new));
   ROOT.querySelectorAll(".td-card").forEach((c) => {
     c.onclick = (e) => { if (!e.target.closest(".td-tools, .td-rename") && !c.classList.contains("divider")) openPage(+c.dataset.id); };
     c.onkeydown = async (e) => {

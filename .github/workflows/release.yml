@@ -1,0 +1,68 @@
+name: release
+
+# Push a tag like v0.1.0 and this builds Benchcraft for macOS, Windows and Linux
+# and attaches the installers to a draft release on GitHub.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest   # Apple silicon
+            args: ""
+          - platform: macos-15-intel # Intel
+            args: ""
+          - platform: windows-latest
+            args: ""
+          - platform: ubuntu-22.04
+            args: ""
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Freeze the server
+        shell: bash
+        run: |
+          python -m pip install -r requirements.txt pyinstaller
+          PYTHON=python bash desktop/build-server.sh
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "Benchcraft ${{ github.ref_name }}"
+          releaseBody: "Download the installer for your computer below."
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

@@ -100,7 +100,6 @@ export function renderClaimsCard(exp, ctx) {
   const list = exp.claims || [];
   return `<div class="card" id="claims-card">
     <h3>Claims</h3>
-    <p class="tiny muted" style="margin-top:-6px">What you would stand behind from this entry. Link what each rests on, put it in your own words, and answer the challenges.</p>
     ${list.map((c) => claimRow(c, ctx)).join("")}
     <details ${list.length ? "" : ""}><summary class="small">Add a claim</summary>
       <textarea id="cl-new" rows="2" placeholder="one sentence you would defend if asked"></textarea>
@@ -149,7 +148,7 @@ export function wireClaims(root, { pid, experimentId, ask, contacts, done }) {
       (f) => B.api(`/claims/${id}/withdraw`, "POST", { reason: $(".f-why", f).value })));
     btn(".cl-restate", async () => { const r = await ask("What changed, that you stand by it again?"); if (r) run(() => B.api(`/claims/${id}/restate`, "POST", { reason: r })); });
     btn(".cl-ask", () => form(`<select class="f-who"><option value="">pick a contact</option>${(contacts || []).filter((c) => c.email).map((c) => `<option value="${c.id}">${esc(c.name || c.role)} (${esc(c.email)})</option>`).join("")}</select>
-        <input class="f-email" placeholder="or an email address" style="margin-top:5px"><div class="tiny muted">Makes a Gmail draft for you to read and send.</div>`,
+        <input class="f-email" placeholder="or an email address" style="margin-top:5px">`,
       async (f) => {
         const out = await B.api(`/claims/${id}/ask`, "POST", { contact_id: $(".f-who", f).value || null, email: $(".f-email", f).value });
         if (out.url) window.open(out.url, "_blank", "noopener");
@@ -206,7 +205,7 @@ async function draw() {
         <span><b>${st.answered}</b> of ${st.challenges} challenges answered</span>
         <span><b>${st.from_people}</b> from people</span>
         <span><b>${st.withdrawn}</b> withdrawn, <b>${st.revised}</b> reworded</span></div>
-      ${live.map((c) => claimRow(c, { ...CTX, evidence: null, contacts, questions })).join("") || `<p class="small muted">No claims yet. Add one from any entry, or here.</p>`}
+      ${live.map((c) => claimRow(c, { ...CTX, evidence: null, contacts, questions })).join("") || `<p class="small muted">No claims yet.</p>`}
       ${gone.length ? `<details><summary class="small">Withdrawn (${gone.length})</summary>${gone.map((c) => claimRow(c, { ...CTX, evidence: null, contacts, questions })).join("")}</details>` : ""}
       <details><summary class="small">Add a claim that spans entries</summary>
         <textarea id="cl-new" rows="2" placeholder="one sentence you would defend if asked"></textarea>
@@ -215,11 +214,10 @@ async function draw() {
     inner = st.owed.length ? st.owed.map((o) => `<div class="lab-row"><div><strong>${esc(o.claim)}</strong>
         <div class="tiny muted">${esc(o.by)} &middot; ${o.date}</div><div class="small">${esc(o.text.split("\n")[0])}</div></div>
         ${o.experiment_id ? `<span class="lab-acts"><button class="link" data-goexp="${o.experiment_id}">open entry</button></span>` : ""}</div>`).join("")
-      : `<p class="small muted">Nothing waiting. Every challenge has an answer.</p>`;
+      : `<p class="small muted">Nothing waiting.</p>`;
   } else {
     const n = (q) => claims.filter((c) => c.question_id === q.id && c.status !== "withdrawn").length;
-    inner = `<p class="small muted">The questions you chose to pursue, why they matter to you, and what each gave you once you followed it.</p>
-      ${questions.map((q) => `<div class="lab-row" data-q="${q.id}"><div style="flex:1"><strong>${esc(q.text)}</strong> <span class="pill">${esc(q.status || "open")}</span>
+    inner = `${questions.map((q) => `<div class="lab-row" data-q="${q.id}"><div style="flex:1"><strong>${esc(q.text)}</strong> <span class="pill">${esc(q.status || "open")}</span>
         ${q.why ? `<div class="small muted">why it matters: ${esc(q.why)}</div>` : ""}
         ${q.yielded ? `<div class="small">it gave me: ${esc(q.yielded)}</div>` : ""}
         <div class="tiny muted">${n(q)} claim${n(q) === 1 ? "" : "s"} answer it</div></div>
