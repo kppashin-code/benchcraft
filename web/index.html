@@ -33,6 +33,7 @@
         <button class="nav-item" id="pg-today"><i data-lucide="sun"></i><span class="nav-text">Today</span></button>
         <button class="nav-item on" id="pg-notebook" aria-current="page"><i data-lucide="book-open"></i><span class="nav-text">Notebook</span></button>
         <button class="nav-item" id="btn-todo"><i data-lucide="list-todo"></i><span class="nav-text">To-do</span></button>
+        <button class="nav-item" id="pg-voice"><i data-lucide="mic"></i><span class="nav-text">Voice</span></button>
       </nav>
 
       <nav class="sb-section" aria-label="Tools">
@@ -54,8 +55,8 @@
           <div class="pane-head">
             <h3>Research log</h3>
             <div class="row">
-              <button class="icon" id="btn-folder" title="New folder" aria-label="New folder"><i data-lucide="folder-plus"></i></button>
-              <button class="icon" id="btn-new" title="New entry  C" aria-label="New entry"><i data-lucide="plus"></i></button>
+              <button class="quiet sm pane-new" id="btn-new" title="New entry  C"><i data-lucide="plus"></i>New</button>
+              <button class="quiet sm icon" id="btn-folder" title="New folder" aria-label="New folder"><i data-lucide="folder-plus"></i></button>
             </div>
           </div>
           <div id="log"></div>
@@ -65,7 +66,7 @@
 
     <div class="sb-foot">
       <button class="nav-item" id="btn-settings" data-opens-page><i data-lucide="settings"></i><span class="nav-text">Settings</span></button>
-      <button class="nav-item" id="btn-ai" aria-pressed="false"><i data-lucide="bot"></i><span class="nav-text">Agentic help</span><span class="switch" aria-hidden="true"></span></button>
+      <button class="nav-item" id="btn-ai" aria-pressed="false"><i data-lucide="bot"></i><span class="nav-text">Agentic assistance</span><span class="switch" aria-hidden="true"></span></button>
       <div class="sb-status"><span class="chainmark" id="chain"></span><span id="where"></span></div>
     </div>
     <div class="sb-resize" aria-hidden="true" title="Drag to resize, double-click to reset"></div>
@@ -85,6 +86,7 @@
       <div class="stages" id="stages"></div>
       <div class="tools">
         <button class="icon" id="btn-close-page" title="Close  Esc" aria-label="Close this page"><i data-lucide="x"></i></button>
+        <button class="icon" id="btn-rec" title="Record  R" aria-label="Record"><i data-lucide="mic"></i></button>
         <button class="icon" id="btn-panel" title="Side panel  ]" aria-label="Side panel" aria-pressed="true"><i data-lucide="panel-right"></i></button>
       </div>
     </header>
@@ -103,16 +105,16 @@
 
     <div class="wrap">
       <div class="pane center showing" id="main"></div>
-      <div class="pane right showing">
-        <div class="tabs">
-          <div class="tab on" data-tab="ref">Reference</div>
-          <div class="tab" data-tab="voice">Voice</div>
-          <div class="tab" data-tab="papers">Papers</div>
-          <div class="tab" data-tab="data">Data</div>
-          <div class="tab" data-tab="conn">Tools</div>
-        </div>
-        <div id="rail"></div>
+    </div>
+    <!-- The side panel stays beside every page: the notebook, Today, To-do and the tools. -->
+    <div class="pane right showing">
+      <div class="tabs">
+        <div class="tab on" data-tab="ref">Reference</div>
+        <div class="tab" data-tab="papers">Papers</div>
+        <div class="tab" data-tab="data">Data</div>
+        <div class="tab" data-tab="conn">Tools</div>
       </div>
+      <div id="rail"></div>
     </div>
   </main>
 </div>
@@ -125,6 +127,22 @@
   <textarea id="ask-a" rows="3"></textarea>
   <div class="row" style="margin-top:12px;justify-content:flex-end">
     <button class="ghost" id="ask-cancel">Cancel</button><button id="ask-ok">Save</button>
+  </div>
+</dialog>
+
+<dialog id="gsetup" aria-labelledby="gs-title">
+  <h2 id="gs-title">Set up Google</h2>
+  <ol class="setup-steps">
+    <li>Create a project in <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a>.</li>
+    <li>Turn on the <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener">Calendar API</a> and <a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener">Gmail API</a>.</li>
+    <li>In <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a>, choose External and add yourself as a test user.</li>
+    <li>In <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clients</a>, create a Desktop app and download its JSON.</li>
+    <li>Choose that file.</li>
+  </ol>
+  <input type="file" id="gs-file" accept="application/json,.json" hidden>
+  <div class="err" id="gs-err" role="alert"></div>
+  <div class="row" style="margin-top:20px;justify-content:flex-end">
+    <button class="ghost" id="gs-cancel">Cancel</button><button id="gs-choose">Choose file</button>
   </div>
 </dialog>
 

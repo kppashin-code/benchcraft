@@ -6,7 +6,6 @@ This module provides them. Records and files live in one SQLite file next to the
 database; see planning/ for moving them to a hosted database with sign-in.
 """
 
-import importlib
 import inspect
 import json
 import mimetypes
@@ -299,60 +298,43 @@ async def call_helper(tool: str, request: Request):
 
 
 # ----------------------------------------------------------------- transcription
-# Voice memos are transcribed word for word on this computer (mlx-whisper), never summarised.
-
-_INSTALL: dict = {"running": False, "error": ""}
-
-
-def _install_engine() -> None:
-    import subprocess
-    import sys
-    req = db.ROOT / "requirements-voice.txt"
-    try:
-        out = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(req)],
-                             capture_output=True, text=True, timeout=1800)
-        _INSTALL["error"] = "" if out.returncode == 0 else (out.stderr.strip().splitlines() or ["pip failed"])[-1][:300]
-    except Exception as e:
-        _INSTALL["error"] = str(e)[:300]
-    finally:
-        importlib.invalidate_caches()
-        _INSTALL["running"] = False
+# Voice memos are transcribed word for word on this computer, never summarised. The desktop app ships
+# whisper.cpp; its model is downloaded the first time voice is turned on (the page asks first).
 
 
-def _cannot_install() -> list[str]:
-    """Why "Turn on" cannot finish here, so it is not offered as if it could. pip installs only
-    mlx-whisper: it needs Apple silicon and ffmpeg, and a packaged app (PyInstaller) has no pip
-    and no requirements-voice.txt, where sys.executable is the app itself."""
-    import platform
-    import shutil
-    import sys
-    why = []
-    if getattr(sys, "frozen", False):
-        why.append("This build of Benchcraft cannot install the transcription engine itself.")
-    if sys.platform != "darwin" or platform.machine() != "arm64":
-        why.append("Transcription on this computer needs a Mac with Apple silicon.")
-    if not shutil.which("ffmpeg"):
-        why.append("ffmpeg is missing. In a terminal run: brew install ffmpeg, then try again.")
-    return why
+def _cannot_turn_on() -> list[str]:
+    """Why "Turn on" cannot finish here, so it is not offered as if it could."""
+    st = transcribe.status()
+    return [m for m in st["missing"] if not m.startswith("the Whisper model")]
 
 
 @router.get("/api/web/transcription")
 def transcription_status():
     st = transcribe.status()
-    err = _INSTALL["error"]
-    if not st["ready"] and not _INSTALL["running"] and not err:
-        err = " ".join(_cannot_install())
-    return {**st, "installing": _INSTALL["running"], "install_error": err}
+    err = st.pop("download_error")
+    if not st["ready"] and not st["downloading"] and not err:
+        err = " ".join(f"Missing: {m}." for m in _cannot_turn_on())
+    # installing/install_error are the older names for the same state, kept for the current page.
+    return {**st, "installing": st["downloading"], "install_error": err}
+
+
+def _json_only(request: Request) -> None:
+    if request.headers.get("content-type", "").split(";")[0] != "application/json":
+        _fail("bad_request", "Send JSON.", 415)
 
 
 @router.post("/api/web/transcription/turn-on")
 def transcription_turn_on(request: Request):
-    if request.headers.get("content-type", "").split(";")[0] != "application/json":
-        _fail("bad_request", "Send JSON.", 415)
-    if not transcribe.status()["ready"] and not _INSTALL["running"]:
-        if not _cannot_install():
-            _INSTALL.update(running=True, error="")
-            threading.Thread(target=_install_engine, daemon=True).start()
+    _json_only(request)
+    if not transcribe.status()["ready"] and not _cannot_turn_on():
+        transcribe.start_download()
+    return transcription_status()
+
+
+@router.post("/api/web/transcription/cancel")
+def transcription_cancel(request: Request):
+    _json_only(request)
+    transcribe.cancel_download()
     return transcription_status()
 
 
@@ -363,7 +345,12 @@ async def transcribe_asset(aid: str, request: Request):
     if not re.fullmatch(r"[0-9a-f]{32}", aid) or not (ASSETS / aid).exists():
         _fail("not_found", "That recording is not stored here.", 404)
     try:
-        text, engine = await run_in_threadpool(transcribe.transcribe, ASSETS / aid)
+        body = await request.json()
+    except ValueError:
+        body = None
+    prompt = body.get("prompt") if isinstance(body, dict) and isinstance(body.get("prompt"), str) else ""
+    try:
+        text, engine = await run_in_threadpool(transcribe.transcribe, ASSETS / aid, prompt)
     except transcribe.Unavailable as e:
         _fail("not_available", str(e), 503)
     return {"text": text, "engine": engine, "duration_s": transcribe.duration_seconds(ASSETS / aid)}

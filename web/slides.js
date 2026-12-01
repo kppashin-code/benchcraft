@@ -24,7 +24,7 @@ export function openSlides(project, exp, folders, ai) {
     </select>
     <div id="sl-decks"></div>
     ${ai ? `<div style="margin-top:14px"><button class="ai" id="sl-go">Make slides</button></div>`
-      : `<p class="small muted" style="margin-top:14px">Agentic help is off.</p>`}
+      : `<p class="small muted" style="margin-top:14px">Agentic assistance is off.</p>`}
     <div class="err" id="sl-err"></div>
     <div id="sl-out"></div>`;
   if (!modal.open) modal.showModal();

@@ -27,7 +27,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const $ = (s, root = document) => root.querySelector(s);
 
 let TODOS = [], EXPS = [], NOTES = { body: "" }, VIEW = "board", OPEN = new Set(["col:trash"]), ROOT = null, ON_OPEN_EXP = null;
-let MENU = null, EDITING = null;
+let MENU = null, EDITING = null, JUST_DRAGGED = false;
 try { VIEW = localStorage.getItem("bc.todoView") || "board"; } catch { /* storage blocked */ }
 
 export async function showTodos(root, projectId, onOpenExperiment) {
@@ -79,7 +79,7 @@ function board() {
     <section class="td-col ${st}" data-col="${st}">
       <header><span class="td-pill">${label}</span><span class="td-n">${inCol(st).filter((t) => t.kind_of !== "divider").length}</span></header>
       <div class="td-cards">${inCol(st).map((t) => `
-        <div class="td-card${t.kind_of === "divider" ? " divider" : ""}" draggable="${EDITING !== t.id}" data-id="${t.id}" tabindex="0">
+        <div class="td-card${t.kind_of === "divider" ? " divider" : ""}" data-id="${t.id}" tabindex="0">
           <div class="td-t">${cardTitle(t)}</div>${meta(t)}${tools(t)}
         </div>`).join("")}</div>
       <button class="td-new" data-new="${st}">+ New task</button>
@@ -317,13 +317,26 @@ function wire() {
   });
   ROOT.querySelectorAll("[data-new]").forEach((b) => b.onclick = () => newInline(b.dataset.new));
   ROOT.querySelectorAll(".td-card").forEach((c) => {
-    c.onclick = (e) => { if (!e.target.closest(".td-tools, .td-rename") && !c.classList.contains("divider")) openPage(+c.dataset.id); };
+    c.onclick = (e) => {
+      if (JUST_DRAGGED) { JUST_DRAGGED = false; return; }
+      if (!e.target.closest(".td-tools, .td-rename") && !c.classList.contains("divider")) openPage(+c.dataset.id);
+    };
     c.onkeydown = async (e) => {
       if (e.target !== c) return;
       const id = +c.dataset.id;
       if (e.key === "Enter" && !c.classList.contains("divider")) openPage(id);
       if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); await save(id, { trashed: true }); draw(); }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") { e.preventDefault(); await duplicate(byId(id)); draw(); }
+      // Alt and an arrow moves a card to the column beside it, for the keyboard.
+      if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && VIEW === "board") {
+        e.preventDefault();
+        const i = COLS.findIndex(([st]) => st === byId(id)?.status) + (e.key === "ArrowRight" ? 1 : -1);
+        if (i < 0 || i >= COLS.length) return;
+        const list = inCol(COLS[i][0]);
+        await save(id, { status: COLS[i][0], position: (list.length ? list[list.length - 1].position : 0) + 1 });
+        draw();
+        ROOT.querySelector(`.td-card[data-id="${id}"]`)?.focus();
+      }
     };
   });
   ROOT.querySelectorAll(".td-card, .td-row[data-id], tr[data-id]").forEach((c) => c.oncontextmenu = (e) => {
@@ -375,30 +388,154 @@ function wire() {
   notes.oninput = () => { clearTimeout(notesTimer); notesTimer = setTimeout(flush, 1200); };
   notes.onblur = flush;
 
-  // Drag a card within or across columns; it lands before the card it is dropped on.
-  let dragId = null;
-  ROOT.querySelectorAll(".td-card").forEach((c) => {
-    c.ondragstart = (e) => { dragId = +c.dataset.id; c.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(dragId)); };
-    c.ondragend = () => { c.classList.remove("dragging"); ROOT.querySelectorAll(".over").forEach((x) => x.classList.remove("over")); };
-  });
-  ROOT.querySelectorAll(".td-col").forEach((col) => {
-    col.ondragover = (e) => { e.preventDefault(); col.classList.add("over"); };
-    col.ondragleave = (e) => { if (!col.contains(e.relatedTarget)) col.classList.remove("over"); };
-    col.ondrop = async (e) => {
-      e.preventDefault(); col.classList.remove("over");
-      const id = dragId || +e.dataTransfer.getData("text/plain");
-      if (!id) return;
-      const st = col.dataset.col;
-      const target = e.target.closest(".td-card");
-      const list = inCol(st).filter((t) => t.id !== id);
-      let position;
-      if (target && +target.dataset.id !== id) {
-        const i = list.findIndex((t) => t.id === +target.dataset.id);
-        const before = list[i - 1];
-        position = before ? (before.position + list[i].position) / 2 : list[i].position - 1;
-      } else position = (list.length ? list[list.length - 1].position : 0) + 1;
-      await save(id, { status: st, position });
-      draw();
+  // Cards are moved with the pointer (mouse, pen, or a long press on touch), see liftCards below.
+  if (VIEW === "board") liftCards();
+}
+
+// ---------- dragging cards on the board ----------
+// The card lifts and follows the pointer, a gap opens where it will land, the cards around it
+// slide aside, and on release it settles into the gap before it is saved.
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const MOVE = 180;
+
+// Slides every card from where it was to where it is now (first, last, invert, play).
+function slide(els, before) {
+  if (calm()) return;
+  for (const el of els) {
+    const a = before.get(el); if (!a) continue;
+    const b = el.getBoundingClientRect();
+    const dx = a.left - b.left, dy = a.top - b.top;
+    if (!dx && !dy) continue;
+    el.style.transition = "none";
+    el.style.transform = `translate(${dx}px, ${dy}px)`;
+    el.getBoundingClientRect();
+    el.style.transition = `transform ${MOVE}ms var(--ease)`;
+    el.style.transform = "";
+  }
+}
+
+function liftCards() {
+  const board = $(".td-board", ROOT);
+  if (!board) return;
+  board.querySelectorAll(".td-card").forEach((card) => {
+    card.onpointerdown = (e) => {
+      if (e.button !== 0 || EDITING || e.target.closest(".td-tools, .td-rename, button, input, textarea")) return;
+      const sx = e.clientX, sy = e.clientY, touch = e.pointerType === "touch";
+      let drag = null, timer = null, x = sx, y = sy;
+      const begin = () => { timer = null; drag = startDrag(card, board, x, y); };
+      if (touch) timer = setTimeout(begin, 280);
+      const move = (ev) => {
+        x = ev.clientX; y = ev.clientY;
+        if (!drag) {
+          const far = Math.hypot(x - sx, y - sy) > (touch ? 8 : 4);
+          if (far && touch) return end(null);          // a swipe: let the page scroll
+          if (far) begin();
+          if (!drag) return;
+        }
+        drag.move(x, y);
+      };
+      const blockScroll = (ev) => { if (drag) ev.preventDefault(); };
+      const end = (ev) => {
+        clearTimeout(timer);
+        removeEventListener("pointermove", move);
+        removeEventListener("pointerup", end);
+        removeEventListener("pointercancel", cancel);
+        removeEventListener("keydown", esc);
+        removeEventListener("touchmove", blockScroll);
+        if (drag) { JUST_DRAGGED = true; setTimeout(() => { JUST_DRAGGED = false; }, 0); drag.drop(!ev); }
+      };
+      const cancel = () => end(null);
+      const esc = (ev) => { if (ev.key === "Escape" && drag) { ev.preventDefault(); end(null); } };
+      addEventListener("pointermove", move);
+      addEventListener("pointerup", end);
+      addEventListener("pointercancel", cancel);
+      addEventListener("keydown", esc);
+      addEventListener("touchmove", blockScroll, { passive: false });
     };
   });
+}
+
+function startDrag(card, board, px, py) {
+  const id = +card.dataset.id;
+  const r = card.getBoundingClientRect();
+  const home = { list: card.parentElement, next: card.nextElementSibling };
+  const offX = px - r.left, offY = py - r.top;
+  const scroller = ROOT.closest("#todoview") || ROOT;
+
+  const gap = document.createElement("div");
+  gap.className = "td-gap";
+  gap.style.height = `${r.height}px`;
+  card.replaceWith(gap);
+  document.body.append(card);
+  card.classList.add("td-lift");
+  Object.assign(card.style, { width: `${r.width}px`, left: `${r.left}px`, top: `${r.top}px` });
+  requestAnimationFrame(() => card.classList.add("up"));
+  let col = gap.closest(".td-col");
+  col.classList.add("over");
+
+  const cards = () => [...board.querySelectorAll(".td-cards > .td-card, .td-gap")];
+  let scrollTick = null;
+  const autoscroll = (y) => {
+    const b = scroller.getBoundingClientRect(), edge = 48;
+    const v = y < b.top + edge ? -1 : y > b.bottom - edge ? 1 : 0;
+    cancelAnimationFrame(scrollTick);
+    if (v) scrollTick = requestAnimationFrame(function step() { scroller.scrollTop += v * 10; place(lastX, lastY); scrollTick = requestAnimationFrame(step); });
+  };
+  let lastX = px, lastY = py;
+
+  function place(x, y) {
+    const hit = document.elementFromPoint(x, y)?.closest(".td-col");
+    const target = hit && board.contains(hit) ? hit : col;
+    const list = $(".td-cards", target);
+    const others = [...list.children].filter((c) => c !== gap);
+    let before = null;
+    for (const c of others) { const b = c.getBoundingClientRect(); if (y < b.top + b.height / 2) { before = c; break; } }
+    if (gap.parentElement === list && gap.nextElementSibling === before) return;
+    if (gap.parentElement === list && !before && gap === list.lastElementChild) return;
+    const all = cards(), rects = new Map(all.map((c) => [c, c.getBoundingClientRect()]));
+    list.insertBefore(gap, before);
+    if (target !== col) { col.classList.remove("over"); target.classList.add("over"); col = target; }
+    slide(all.filter((c) => c !== gap), rects);
+  }
+
+  return {
+    move(x, y) {
+      lastX = x; lastY = y;
+      card.style.left = `${x - offX}px`; card.style.top = `${y - offY}px`;
+      place(x, y);
+      autoscroll(y);
+    },
+    async drop(cancelled) {
+      cancelAnimationFrame(scrollTick);
+      if (cancelled) { // back where it came from
+        const all = cards(), rects = new Map(all.map((c) => [c, c.getBoundingClientRect()]));
+        home.list.insertBefore(gap, home.next && home.next !== card ? home.next : null);
+        slide(all.filter((c) => c !== gap), rects);
+      }
+      col.classList.remove("over");
+      const to = gap.getBoundingClientRect();
+      card.classList.remove("up");
+      if (!calm()) {
+        card.style.transition = `left ${MOVE}ms var(--ease), top ${MOVE}ms var(--ease), transform ${MOVE}ms var(--ease), box-shadow ${MOVE}ms var(--ease)`;
+        card.style.left = `${to.left}px`; card.style.top = `${to.top}px`;
+        await new Promise((ok) => setTimeout(ok, MOVE));
+      }
+      card.classList.remove("td-lift");
+      card.removeAttribute("style");
+      gap.replaceWith(card);
+      if (cancelled) return;
+      const st = card.closest(".td-col").dataset.col;
+      const ids = [...card.parentElement.children].map((c) => +c.dataset.id);
+      const i = ids.indexOf(id);
+      const list = inCol(st).filter((t) => t.id !== id);
+      const prev = list.find((t) => t.id === ids[i - 1]), next = list.find((t) => t.id === ids[i + 1]);
+      const position = prev && next ? (prev.position + next.position) / 2 : prev ? prev.position + 1 : next ? next.position - 1 : 0;
+      const was = byId(id);
+      if (was && was.status === st && was.position === position) return;
+      if (was) Object.assign(was, { status: st, position }); // counts update at once
+      draw();
+      ROOT.querySelector(`.td-card[data-id="${id}"]`)?.focus({ preventScroll: true });
+      try { await save(id, { status: st, position }); } finally { draw(); }
+    },
+  };
 }

@@ -44,6 +44,87 @@
   function setTheme(t) { prefs.theme = t; save(); applyTheme(); }
   applyTheme();
 
+  /* ------------------------------------------------------- colour schemes */
+  // Templates live in benchcraft.css under :root[data-scheme]. "custom" is drawn here from three
+  // picks (background, text, accent), with text kept at WCAG AA contrast or better.
+  const SCHEMES = [["", "Benchcraft"], ["graphite", "Graphite"], ["sage", "Sage"], ["plum", "Plum"], ["custom", "Custom"]];
+  const CUSTOM = { bg: "#f4d9e0", fg: "#3d3d3d", accent: "#8a6d00" };
+  const rgbOf = (h) => { h = String(h).replace("#", ""); if (h.length === 3) h = h.replace(/./g, c => c + c); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) || 0); };
+  const hexOf = (c) => "#" + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
+  const mix = (a, b, t) => { const x = rgbOf(a), y = rgbOf(b); return hexOf(x.map((v, i) => v + (y[i] - v) * t)); };
+  const lum = (h) => rgbOf(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; })
+    .reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+  const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  // Moves c toward `to` until it reaches `min` contrast on every ground.
+  function ensure(c, grounds, min, to) {
+    for (let t = 0; t <= 1.0001; t += .02) { const v = mix(c, to, t); if (grounds.every(g => contrast(v, g) >= min)) return v; }
+    return to;
+  }
+  function hsl(h) {
+    const [r, g, b] = rgbOf(h).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    if (!d) return [0, 0, l];
+    const hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [(hh * 60 + 360) % 360, d / (1 - Math.abs(2 * l - 1)), l];
+  }
+  function relight(h, l, smax) {
+    const [hh, s0] = hsl(h), s = Math.min(s0, smax);
+    const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((hh / 60) % 2 - 1)), m = l - c / 2;
+    const p = hh < 60 ? [c, x, 0] : hh < 120 ? [x, c, 0] : hh < 180 ? [0, c, x] : hh < 240 ? [0, x, c] : hh < 300 ? [x, 0, c] : [c, 0, x];
+    return hexOf(p.map(v => (v + m) * 255));
+  }
+  function schemeTokens(B, F, A, dark) {
+    const t = dark
+      ? { bg: B, page: mix(B, F, .04), surface: mix(B, F, .08), "surface-2": mix(B, F, .02),
+          "surface-hover": mix(B, F, .11), "surface-sel": mix(B, F, .15), border: mix(B, F, .13), "border-strong": mix(B, F, .22) }
+      : { bg: B, page: mix(B, "#ffffff", .6), surface: "#ffffff", "surface-2": mix(B, "#ffffff", .2),
+          "surface-hover": mix(B, F, .035), "surface-sel": mix(B, F, .07), border: mix(B, F, .035), "border-strong": mix(B, F, .13) };
+    const all = [t.bg, t.page, t.surface, t["surface-2"], t["surface-hover"], t["surface-sel"]];
+    const far = dark ? "#ffffff" : "#000000";
+    t.fg = ensure(F, all, 7, far);
+    t["fg-2"] = ensure(mix(t.fg, B, .3), all, 5.5, t.fg);
+    t["fg-3"] = ensure(mix(t.fg, B, .45), all, 4.5, t.fg);
+    t["fg-inv"] = dark ? B : t.page;
+    const k = dark ? .16 : .1;
+    t.accent = far;
+    for (let i = 0; i <= 50; i++) {
+      const v = mix(A, far, i / 50), soft = mix(t.surface, v, k);
+      if ([t.surface, t.bg, soft].every(g => contrast(v, g) >= 4.5)) { t.accent = v; break; }
+    }
+    t["accent-soft"] = mix(t.surface, t.accent, k);
+    t["accent-line"] = mix(t.surface, t.accent, dark ? .35 : .28);
+    const [r, g, b] = rgbOf(t.fg);
+    t.scrim = dark ? "rgba(0, 0, 0, .55)" : `rgba(${r}, ${g}, ${b}, .28)`;
+    return t;
+  }
+  // The picks set the mode they look like; the other mode is drawn from their hues.
+  function deriveScheme(p) {
+    const darkPick = lum(p.bg) < lum(p.fg);
+    return {
+      light: darkPick ? schemeTokens(relight(p.bg, .9, .3), relight(p.fg, .14, .6), p.accent, false) : schemeTokens(p.bg, p.fg, p.accent, false),
+      dark: darkPick ? schemeTokens(p.bg, p.fg, p.accent, true) : schemeTokens(relight(p.bg, .075, .4), relight(p.fg, .92, .25), p.accent, true),
+    };
+  }
+  function customCss(p) {
+    const { light, dark } = deriveScheme(p);
+    const decl = (t) => Object.entries(t).map(([k, v]) => `--${k}: ${v};`).join(" ");
+    const s = ':root[data-scheme="custom"]';
+    return `${s} { ${decl(light)} }\n@media (prefers-color-scheme: dark) { ${s}:not([data-theme="light"]) { ${decl(dark)} } }\n${s}[data-theme="dark"] { ${decl(dark)} }`;
+  }
+  const customPicks = () => Object.assign({}, CUSTOM, prefs.custom || {});
+  function applyScheme() {
+    const s = SCHEMES.some(([id]) => id && id === prefs.scheme) ? prefs.scheme : "";
+    let tag = document.getElementById("bc-scheme");
+    if (s === "custom") {
+      if (!tag) { tag = document.createElement("style"); tag.id = "bc-scheme"; document.head.appendChild(tag); }
+      tag.textContent = customCss(customPicks());
+    } else if (tag) tag.remove();
+    if (s) document.documentElement.setAttribute("data-scheme", s);
+    else document.documentElement.removeAttribute("data-scheme");
+  }
+  function setScheme(s) { prefs.scheme = s; save(); applyScheme(); }
+  function setCustom(picks) { prefs.custom = Object.assign(customPicks(), picks); prefs.scheme = "custom"; save(); applyScheme(); }
+  applyScheme();
+
   /* -------------------------------------------------------------- layout */
   function isTyping(e) {
     const t = e.target;
@@ -206,10 +287,12 @@
   const builtins = () => [
     { id: "shell.sidebar", title: "Toggle sidebar", group: "View", icon: "panel-left", keys: ["["], key: "[", keepPage: true, run: () => toggleSidebar() },
     { id: "shell.panel", title: "Toggle side panel", group: "View", icon: "panel-right", keys: ["]"], key: "]", keepPage: true, run: () => togglePanel(),
-      when: () => !NARROW.matches && !document.querySelector(".wrap[hidden]") && !document.querySelector(".workspace.paged") },
+      when: () => !NARROW.matches },
     { id: "shell.theme.light", title: "Light theme", group: "View", icon: "sun", keepPage: true, run: () => setTheme("light"), when: () => prefs.theme !== "light" },
     { id: "shell.theme.dark", title: "Dark theme", group: "View", icon: "moon", keepPage: true, run: () => setTheme("dark"), when: () => prefs.theme !== "dark" },
     { id: "shell.theme.system", title: "Match system theme", group: "View", icon: "monitor", keepPage: true, run: () => setTheme(""), when: () => !!prefs.theme },
+    ...SCHEMES.map(([id, name]) => ({ id: "shell.scheme." + (id || "benchcraft"), title: `${name} colours`, group: "View", icon: "palette", keepPage: true,
+      run: () => setScheme(id), when: () => (prefs.scheme || "") !== id })),
     { id: "shell.keys", title: "Keyboard shortcuts", group: "Help", icon: "keyboard", keys: ["?"], key: "?", keepPage: true, run: () => open("?") },
   ];
   const all = () => [...commands, ...builtins()].filter(c => !c.when || c.when());
@@ -408,6 +491,7 @@
 
   window.BenchShell = {
     init, register, open, close, icon, paintIcons, setTheme, theme: () => prefs.theme || "",
+    schemes: SCHEMES, setScheme, scheme: () => prefs.scheme || "", setCustom, custom: customPicks,
     toggleSidebar, togglePanel, MOD, isNarrow: () => NARROW.matches,
     setSearch: (fn) => { searchProvider = fn; },
   };
