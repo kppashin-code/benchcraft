@@ -145,8 +145,7 @@ I think that's potentially a future consideration I can do. This matters to me b
 - Your notebook, files and data stay on your computer. Nothing is sent to a model unless you
   ask for it.
 - Literature search sends only your search terms to Europe PMC.
-- Papers linked to an entry and answers from your own connectors are shown to you, never
-  passed to the challenge.
+- Papers linked to an entry are shown to you, never passed to the challenge.
 - Calendar links stay on your Mac.
 - Asking someone to check a claim makes a Gmail draft. You read it and send it yourself.
 

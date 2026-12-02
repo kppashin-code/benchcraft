@@ -106,7 +106,7 @@ buttons. Do not decorate headings with them.
 - **To-do board.** Cards move by dragging: the card lifts and follows the pointer, a gap opens
   where it will land, the other cards slide aside and it settles into place (180ms). On touch,
   press and hold to pick a card up. Alt and an arrow moves the focused card a column.
-- **Panel (right, 320px, toggled with `]`).** Reference, papers, data and tools for the last
+- **Panel (right, 320px, toggled with `]`).** Reference, papers and data for the last
   entry that was open. It stays beside every page.
 - **Voice.** Recording starts from anywhere (the top-bar mic, `R`, ⌘⇧R). The Voice page lists what
   was said and what it did, each with Undo. It can add, edit, move and delete to-dos, start, open

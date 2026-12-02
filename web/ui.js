@@ -39,7 +39,7 @@ function withHighlights(text) {
 
 let PROJECT = null, EXP = null, CTX = [], TAB = "ref";
 let AI = false;
-let GLOSS = [], MATCHES = [], CONNS = [], FOLDERS = [], LOG = [];
+let GLOSS = [], MATCHES = [], FOLDERS = [], LOG = [];
 let TSTATUS = { ready: false, missing: [] };
 let ZSTATUS = { ready: false }, ZCOLLS = [], ZITEMS = [], ZALL = {};
 let ZFILTER = { coll: "", engaged: true };
@@ -298,10 +298,7 @@ async function loadReagents() {
 }
 
 async function refreshRailData() {
-  [GLOSS, CONNS] = await Promise.all([
-    api(`/projects/${PROJECT.id}/glossary`),
-    api(`/projects/${PROJECT.id}/connectors`),
-  ]);
+  GLOSS = await api(`/projects/${PROJECT.id}/glossary`);
   MATCHES = EXP ? await api(`/projects/${PROJECT.id}/glossary/matches/${EXP.id}`) : [];
   renderRail();
 }
@@ -432,7 +429,7 @@ function render() {
         ${esc(e.type)}${e.passage ? `, P${esc(e.passage)}` : ""}${e.note ? `, ${esc(e.note)}` : ""}
         <span class="muted tiny">${esc(e.date || e.created_at.slice(0, 10))}</span></div>`).join("")}</div>` : ""}`)}
     ${sec("advice", renderAdvice())}
-    ${sec("figures", `${renderFigures()}${renderDatasets()}${renderLinkedPapers()}${renderConnectorOutput()}`)}
+    ${sec("figures", `${renderFigures()}${renderDatasets()}${renderLinkedPapers()}`)}
     ${sec("reading", `${renderReading(c)}${c ? renderResolution(c, resp) : ""}${renderSecondOpinion()}`)}
     ${sec("claims", renderClaimsCard(EXP, { ai: AI, evidence: evidenceOf(EXP, ZALL), contacts: CONTACTS, questions: QUESTIONS }))}
   `;
@@ -709,16 +706,6 @@ function renderLinkedPapers() {
   </div>`;
 }
 
-function renderConnectorOutput() {
-  if (!EXP.connector_calls || !EXP.connector_calls.length) return "";
-  return EXP.connector_calls.filter(cc => cc.ok).map(cc => `
-    <div class="third-block">
-      <div class="who">${esc(cc.connector_name)}, your tool, not Benchcraft's</div>
-      <div class="tiny muted" style="margin-bottom:7px">You asked: ${esc(cc.request)}</div>
-      <div class="verbatim">${esc(cc.response)}</div>
-    </div>`).join("");
-}
-
 function renderCommitForm() {
   return `<div class="card">
     <div class="row" style="justify-content:space-between;align-items:flex-start">
@@ -973,8 +960,7 @@ function renderResolution(c, resp) {
 function renderRail() {
   if (TAB === "ref") return renderRefRail();
   if (TAB === "papers") return renderPapersRail();
-  if (TAB === "data") return renderDataRail();
-  return renderConnRail();
+  return renderDataRail();
 }
 
 const DATA_KINDS = ["qpcr", "rheology", "imaging", "sequencing", "flow", "other"];
@@ -2056,72 +2042,6 @@ function drawPaper(p) {
       $("#p-err").textContent = e.message;
     }
   };
-}
-
-function renderConnRail() {
-  $("#rail").innerHTML = `<div class="ref-body">
-    <h3>Your tools</h3>
-    ${CONNS.length ? CONNS.map(c => `
-      <div class="conn">
-        <div class="small" style="font-weight:600">${esc(c.name)}</div>
-        <div class="tiny muted">${esc(c.endpoint || "no endpoint set")}${c.key_env ? `, ${esc(c.key_env)}` : ""}</div>
-        ${c.note ? `<div class="tiny muted" style="margin-top:4px">${esc(c.note)}</div>` : ""}
-        <div class="row" style="margin-top:7px">
-          ${c.enabled && c.endpoint
-            ? `<button class="ghost sm" data-ask="${c.id}">Ask it</button>`
-            : `<span class="tiny muted">off</span>`}
-          <button class="link" data-rm="${c.id}">remove</button>
-        </div>
-      </div>`).join("") : `<div class="small muted">None connected.</div>`}
-    <div class="err tiny" id="c-err"></div>
-    <div style="margin-top:14px">
-      <h3>Connect one</h3>
-      <div class="rail-form">
-        <input id="c-name" placeholder="name">
-        <input id="c-endpoint" placeholder="https://... endpoint">
-        <input id="c-key" placeholder="env var holding the key (optional)">
-        <label><input type="checkbox" id="c-on"> enabled</label>
-        <button class="ghost" id="c-add">Add</button>
-      </div>
-    </div>
-    <div style="margin-top:14px"><h3>Suggested</h3>
-      <div id="c-sugg" class="tiny muted"></div></div></div>`;
-
-  api("/connectors/suggested").then(s => {
-    $("#c-sugg").innerHTML = s.map((x, i) => `
-      <div style="margin-bottom:8px">
-        <button class="link" data-pre="${i}">${esc(x.name)}</button>
-        ${x.note ? `<div>${esc(x.note)}</div>` : ""}
-      </div>`).join("");
-    $("#c-sugg").querySelectorAll("[data-pre]").forEach(el => el.onclick = () => {
-      const x = s[+el.dataset.pre];
-      $("#c-name").value = x.name; $("#c-key").value = x.key_env;
-    });
-  });
-
-  $("#c-add").onclick = async () => {
-    const name = $("#c-name").value.trim();
-    if (!name) return;
-    CONNS = await api(`/projects/${PROJECT.id}/connectors`, "POST", {
-      name, endpoint: $("#c-endpoint").value.trim(), key_env: $("#c-key").value.trim(),
-      enabled: $("#c-on").checked,
-    });
-    renderRail();
-  };
-  $("#rail").querySelectorAll("[data-rm]").forEach(el => el.onclick = async () => {
-    CONNS = await api(`/connectors/${el.dataset.rm}`, "DELETE");
-    renderRail();
-  });
-  $("#rail").querySelectorAll("[data-ask]").forEach(el => el.onclick = async () => {
-    const q = await askText("What do you want to ask it?");
-    if (!q) return;
-    el.disabled = true;
-    try {
-      EXP = await api(`/connectors/${el.dataset.ask}/call`, "POST",
-        { experiment_id: EXP.id, question: q });
-      render(); renderRail();
-    } catch (err) { $("#c-err").textContent = err.message; el.disabled = false; }
-  });
 }
 
 function wire(c, ch) {
