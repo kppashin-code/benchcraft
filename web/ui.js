@@ -6,6 +6,7 @@ import { openSlides } from "./slides.js";
 import { showToday } from "./today.js";
 import { planInput as voicePlanInput, checkPlan as checkVoicePlan, looksLikeAddress, STATUS_NAME, vocabularyInput, checkTerms, vocabularyLine, signature } from "./lib/voice.js";
 import { openLab } from "./lab.js";
+import { loadRecords, runSave, undoSave, describeAction, confirmChanges } from "./capture.js";
 import { renderClaimsCard, wireClaims, evidenceOf, openClaims } from "./claims.js";
 
 const $ = (s) => document.querySelector(s);
@@ -1281,12 +1282,12 @@ function memoText(r) {
 const VKIND = {
   memo: ["mic", "Memo in"], new_entry: ["notebook-pen", "New entry"], note: ["text", "Note in"],
   open_entry: ["arrow-up-right", "Opened"], entry_question: ["circle-help", "Question for"], new_folder: ["folder-plus", "New folder"], entry_folder: ["folder-input", "Moved"],
-  todo: ["list-todo", "To-do"], todo_status: ["list-checks", "To-do"], todo_edit: ["pencil", "To-do changed"], todo_trash: ["trash-2", "To-do deleted"], email: ["mail", "Email to"], command: ["arrow-up-right", "Opened"], answer: ["message-square", "Answer"],
+  todo: ["list-todo", "To-do"], todo_status: ["list-checks", "To-do"], todo_edit: ["pencil", "To-do changed"], todo_trash: ["trash-2", "To-do deleted"], save: ["check", ""], email: ["mail", "Email to"], command: ["arrow-up-right", "Opened"], answer: ["message-square", "Answer"],
 };
 const dueLabel = (d) => { const t = new Date(d + "T12:00"); return isNaN(t) ? d : t.toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" }); };
 
 function voiceAction(q, a, i) {
-  const [ic, kind] = VKIND[a.type] || ["circle", ""];
+  const [ic, kind] = a.type === "save" && a.icon ? [a.icon, ""] : VKIND[a.type] || ["circle", ""];
   const undone = a.state === "undone", done = a.state === "done" || a.state === "sent";
   const b = (act, label, primary = false) => `<button class="${primary ? "" : "ghost "}sm" data-va="${act}" data-q="${q.id}" data-i="${i}">${label}</button>`;
   let k = kind, v = "", acts = "";
@@ -1303,6 +1304,7 @@ function voiceAction(q, a, i) {
   if (a.type === "todo_status") { k = `Marked ${STATUS_NAME[a.status]}`; v = esc(a.title || ""); acts = undone ? "" : b("undo", "Undo"); }
   if (a.type === "todo_edit") { v = esc(a.title || a.was?.title || "") + (a.due !== undefined ? ` · ${a.due ? esc(dueLabel(a.due)) : "no date"}` : ""); acts = undone ? "" : b("undo", "Undo"); }
   if (a.type === "todo_trash") { v = esc(a.title || ""); acts = undone ? "" : b("undo", "Undo"); }
+  if (a.type === "save") { k = esc(a.head || ""); v = esc((a.rows || []).map(([k, x], j) => (j ? `${k} ${x}` : x)).join(" · ")); acts = undone || !a.undo ? "" : b("undo", "Undo"); }
   if (a.type === "open_entry") { v = esc(a.entryTitle || ""); acts = b("open", "Open"); }
   if (a.type === "entry_question") { k = `Question for ${esc(a.entryTitle || "")}`; v = esc(a.text); acts = undone ? "" : b("open", "Open") + b("undo", "Undo"); }
   if (a.type === "new_folder") { v = esc(a.name); acts = undone ? "" : b("undo", "Undo"); }
@@ -1323,7 +1325,7 @@ function voiceAction(q, a, i) {
 }
 
 function voiceRequest(q) {
-  const busy = q.state === "transcribing" ? "Transcribing" : q.state === "planning" ? "Working it out" : "";
+  const busy = q.state === "transcribing" ? "Transcribing" : q.state === "planning" ? "Planning" : q.state === "confirming" ? "Waiting for a yes" : "";
   return `<div class="va-req">
     ${q.said ? `<div class="va-heard">“${esc(q.said)}”</div>` : ""}
     <div class="va-when">${busy ? `${SPIN} ${busy}` : memoTime(q.at)}</div>
@@ -1332,13 +1334,14 @@ function voiceRequest(q) {
   </div>`;
 }
 
-// The Voice page: the record button, then everything said, newest first.
+// The Capture page: the record button and a box for typed requests, then every request, newest first.
 function renderVoicePage() {
   if (PAGE !== "voice") return;
   const live = REC?.phase === "live", asking = REC?.phase === "asking";
   const root = $("#todoview");
+  const draft = $("#v-ask")?.value || "", typing = document.activeElement?.id === "v-ask";
   root.innerHTML = `<div class="td-wrap voice-page" id="voice">
-    <h2 class="td-h">Voice</h2>
+    <h2 class="td-h">Capture</h2>
     <div class="v-rec">
       <button class="v-btn${live ? " on" : ""}" id="v-rec" title="${live ? "Stop" : "Record"}  R" aria-label="${live ? "Stop" : "Record"}"${asking ? " disabled" : ""}>
         <i data-lucide="${live ? "square" : "mic"}"></i></button>
@@ -1346,10 +1349,15 @@ function renderVoicePage() {
       ${live ? `<div class="v-lvl" id="v-lvl" aria-hidden="true">${"<i></i>".repeat(LEVELS)}</div>` : ""}
     </div>
     <div class="err" id="v-err">${esc(MIC_ERR)}</div>
+    <form class="v-type" id="v-type"><input id="v-ask" aria-label="Request" placeholder="Log 50 µL of trypsin against today's passage" autocomplete="off">
+      <button class="ghost icon" aria-label="Send"><i data-lucide="arrow-up"></i></button></form>
     <div class="va-list">${VLOG.map(voiceRequest).join("")}</div>
   </div>`;
   window.BenchShell?.paintIcons(root);
   $("#v-rec").onclick = toggleRecording;
+  $("#v-ask").value = draft;
+  if (typing) $("#v-ask").focus();
+  $("#v-type").onsubmit = (e) => { e.preventDefault(); const t = $("#v-ask").value; if (!t.trim()) return; $("#v-ask").value = ""; typed(t); };
   const box = $("#voice");
   box.ondragover = (e) => { e.preventDefault(); box.classList.add("over"); };
   box.ondragleave = () => box.classList.remove("over");
@@ -1551,24 +1559,64 @@ async function heard(file, secs, into) {
   catch (e) { q.state = "failed"; q.err = e.message; return vfail(q); }
   q.said = clip.text.trim();
   if (!q.said) { await B.dropClip(clip); q.state = "failed"; q.err = "Nothing was heard."; return vfail(q); }
-  let actions = [{ type: "memo" }];
+  await handle(q, { clip, secs, into });
+}
+
+// A typed request: the same as a spoken one, without the audio.
+async function typed(text) {
+  const q = { id: Date.now(), at: new Date().toISOString(), said: text.trim(), typed: true, state: "planning", actions: [] };
+  if (!q.said) return;
+  VLOG.unshift(q); vpaint();
+  await handle(q, {});
+}
+
+// What was said or typed becomes actions; anything that saves waits for a yes first.
+async function handle(q, { clip, secs, into }) {
+  let plan = { actions: [{ type: "memo" }], ctx: null };
   if (AI) {
     q.state = "planning"; vpaint();
-    try { actions = await planVoice(q.said); }
-    catch (e) { q.err = e.message; actions = [{ type: "memo" }]; }
-    if (!actions.length) actions = [{ type: "answer", text: "Nothing to do for that." }];
+    try { plan = await planVoice(q.said); }
+    catch (e) { q.err = e.message; plan = { actions: [{ type: "memo" }], ctx: null }; }
+    if (!plan.actions.length) plan.actions = [{ type: "answer", text: "Nothing to do for that." }];
   }
-  if (actions[0].type === "memo") {
+  if (plan.actions[0].type === "memo") {
     const target = into || (EXP ? { id: EXP.id, title: EXP.title } : null);
-    if (target) await keepMemo(q, { type: "memo" }, target, clip, secs);
-    else q.actions = [{ type: "memo", state: "pick", clip, secs }];
-  } else {
-    await B.dropClip(clip);
-    for (const a of actions) q.actions.push(await runVoice(a, q));
+    if (clip) {
+      if (target) await keepMemo(q, { type: "memo" }, target, clip, secs);
+      else q.actions = [{ type: "memo", state: "pick", clip, secs }];
+    } else if (target) {
+      plan = { actions: [{ type: "note", entry: String(target.id), text: q.said }], ctx: { entries: [target] } };
+    } else plan = { actions: [{ type: "answer", text: "Open an entry to keep this as a note." }], ctx: null };
+  }
+  if (plan.actions[0].type !== "memo") {
+    if (clip) await B.dropClip(clip);
+    const actions = await confirmWrites(q, plan, !!clip);
+    for (const a of actions) q.actions.push(await runVoice(a, q, plan.ctx));
   }
   q.state = "done";
   vpaint();
   if (PAGE !== "voice" && q.actions.some(a => a.state === "draft" || a.state === "pick" || a.err)) showVoice();
+}
+
+const WRITES = new Set(["new_entry", "note", "entry_question", "new_folder", "entry_folder", "todo", "todo_status", "todo_edit", "todo_trash", "save"]);
+
+// Shows what would be saved and waits for a yes, a no, or a spoken correction (planned again).
+async function confirmWrites(q, plan, spoken) {
+  for (let round = 0; round < 3; round++) {
+    const writes = plan.actions.filter(a => WRITES.has(a.type));
+    if (!writes.length) return plan.actions;
+    const items = writes.map(a => describeAction(a, plan.ctx || {})).filter(Boolean);
+    q.state = "confirming"; vpaint();
+    const r = await confirmChanges({ said: q.said, items, listen: spoken && TSTATUS.ready, paint: (el) => window.BenchShell?.paintIcons(el) });
+    if (r.answer === "yes") return plan.actions;
+    if (r.answer === "no") return [...plan.actions.filter(a => !WRITES.has(a.type)), { type: "answer", text: "Not saved." }];
+    q.said = `${q.said} … ${r.text}`;
+    q.state = "planning"; vpaint();
+    try { plan = await planVoice(q.said); }
+    catch (e) { return [{ type: "answer", text: e.message }]; }
+    if (!plan.actions.length || plan.actions[0].type === "memo") return [{ type: "answer", text: "Not saved." }];
+  }
+  return [{ type: "answer", text: "Not saved." }];
 }
 function vfail(q) { vpaint(); if (PAGE !== "voice") showVoice(); }
 
@@ -1591,7 +1639,7 @@ async function planVoice(said) {
     entries: LOG.map(e => ({ id: e.id, title: e.title })),
     commands: COMMANDS.filter(c => !["voice.record", "go.voice"].includes(c.id)).map(c => ({ id: c.id, title: c.title })),
     folders: FOLDERS.map(f => ({ id: f.id, name: f.name })),
-    todos: [], events: [],
+    todos: [], events: [], records: {},
   };
   // Open to-dos first, then recently finished ones, so "mark X done" and "reopen X" both resolve.
   try {
@@ -1599,16 +1647,18 @@ async function planVoice(said) {
     ctx.todos = [...live.filter(t => t.status !== "done"), ...live.filter(t => t.status === "done").sort((x, y) => (x.updated_at < y.updated_at ? 1 : -1)).slice(0, 10)];
   } catch { /* optional */ }
   try { ctx.events = (await Promise.race([api("/calendar/day"), new Promise((_, no) => setTimeout(no, 4000))])).events || []; } catch { /* optional */ }
+  try { ctx.records = await loadRecords(PROJECT.id); } catch { /* optional */ }
   const out = await B.askJSON(voicePlanInput(said, ctx), (o) => Array.isArray(o?.actions) ? "" : "no actions");
-  return checkVoicePlan(out, ctx);
+  return { actions: checkVoicePlan(out, ctx), ctx };
 }
 
 // The To-do page, redrawn when a spoken request changed a to-do while it is showing.
 const redrawTodos = () => { if (PAGE === "todo") setPage("todo"); };
 
 // Runs one checked action and returns its row. Everything here can be undone; email waits.
-async function runVoice(a, q) {
+async function runVoice(a, q, ctx) {
   try {
+    if (a.type === "save") return await runSave(a, ctx, PROJECT.id, EXP?.id);
     if (a.type === "new_entry") {
       const e = await api(`/projects/${PROJECT.id}/experiments`, "POST", { title: a.title, mode: "notebook" });
       q.made = e.id;
@@ -1711,6 +1761,7 @@ async function voiceAct(act, qid, i) {
       if (a.type === "entry_question") { const e = await api(`/experiments/${a.eid}/question`, "PUT", { question: a.was }); if (EXP && EXP.id === a.eid) { EXP = e; rerender(); } }
       if (a.type === "entry_folder") { const e = await api(`/experiments/${a.eid}/folder`, "PUT", { folder_id: a.was }); if (EXP && EXP.id === a.eid) { EXP = e; rerender(); } }
       if (a.type === "new_folder" && a.fid) await api(`/folders/${a.fid}`, "DELETE");
+      if (a.type === "save") await undoSave(a);
       if (a.type.startsWith("todo")) redrawTodos();
       a.state = "undone";
       reloadLog();
@@ -3017,7 +3068,7 @@ async function setPage(page) {
   $(".wrap").hidden = TODO_ON;
   $("#panebar").classList.toggle("off", TODO_ON);
   $("#stages").hidden = TODO_ON;
-  $("#crumb-page").textContent = { notebook: "Notebook", today: "Today", todo: "To-do", voice: "Voice" }[page];
+  $("#crumb-page").textContent = { notebook: "Notebook", today: "Today", todo: "To-do", voice: "Capture" }[page];
   $("#now-title").hidden = TODO_ON;
   document.body.dataset.page = page;
   for (const [id, p] of [["#pg-notebook", "notebook"], ["#pg-today", "today"], ["#btn-todo", "todo"], ["#pg-voice", "voice"]]) {
@@ -3517,8 +3568,8 @@ const COMMANDS = [
     { id: "go.today", title: "Go to Today", group: "Go to", icon: "sun", keys: ["G", "T"], seq: "gt", run: () => setPage("today") },
     { id: "go.notebook", title: "Go to Notebook", group: "Go to", icon: "book-open", keys: ["G", "N"], seq: "gn", run: () => setPage("notebook") },
     { id: "go.todo", title: "Go to To-do", group: "Go to", icon: "list-todo", keys: ["G", "D"], seq: "gd", run: () => setPage("todo") },
-    { id: "go.voice", title: "Go to Voice", group: "Go to", icon: "mic", keys: ["G", "V"], seq: "gv", run: () => setPage("voice") },
-    { id: "voice.record", title: "Start or stop recording", group: "Voice", icon: "mic", keys: ["R"], key: "r", keywords: "voice memo dictate", keepPage: true, run: toggleRecording },
+    { id: "go.voice", title: "Go to Capture", group: "Go to", icon: "mic", keys: ["G", "V"], seq: "gv", run: () => setPage("voice") },
+    { id: "voice.record", title: "Start or stop recording", group: "Capture", icon: "mic", keys: ["R"], key: "r", keywords: "voice memo dictate", keepPage: true, run: toggleRecording },
     { id: "entry.new", title: "New entry", group: "Notebook", icon: "plus", keys: ["C"], key: "c", keywords: "create experiment",
       run: async () => { if (PAGE !== "notebook") await setPage("notebook"); renderNewExperiment(); } },
     { id: "folder.new", title: "New folder", group: "Notebook", icon: "folder-plus", keywords: "protocol", run: click("#btn-folder") },
