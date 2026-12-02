@@ -1373,12 +1373,12 @@ function weekRecord(pid, w) {
     from: w.from, to: w.to,
     entries: [...touched.values()],
     readings: readings.map((c) => ({ experiment_id: c.experiment_id, title: (get("experiment", c.experiment_id) || {}).title, interpretation: c.interpretation, confidence: c.confidence, surprise: c.surprise || "" })),
-    outcomes: outcomes.map((r) => ({ title: (get("experiment", r.c.experiment_id) || {}).title, verdict: r.verdict, notes: r.notes, confidence: r.c.confidence })),
-    advice: all("advice").filter((a) => eids.has(a.experiment_id) && (inW(a.created_at) || inW(a.weighed_at))).map((a) => ({ title: (get("experiment", a.experiment_id) || {}).title, source: a.source_type, said: a.said, stance: a.stance, my_reason: a.my_reason })),
+    outcomes: outcomes.map((r) => ({ experiment_id: r.c.experiment_id, title: (get("experiment", r.c.experiment_id) || {}).title, verdict: r.verdict, notes: r.notes, confidence: r.c.confidence })),
+    advice: all("advice").filter((a) => eids.has(a.experiment_id) && (inW(a.created_at) || inW(a.weighed_at))).map((a) => ({ experiment_id: a.experiment_id, title: (get("experiment", a.experiment_id) || {}).title, source: a.source_type, source_name: a.source_name || "", said: a.said, stance: a.stance, my_reason: a.my_reason })),
     reagents: Object.values(byReagent),
     cells: all("line_event").filter((e) => lineIds.has(e.cell_line_id) && inW(e.date || e.created_at)).map((e) => ({ line: (get("cell_line", e.cell_line_id) || {}).name, type: e.type, passage: e.passage, date: e.date })).filter((x) => x.line),
     done: all("todo").filter((t) => !t.trashed_at && t.status === "done" && eids.has(t.experiment_id) && inW(t.updated_at)).map((t) => t.title),
-    next: (() => { const out = []; for (const e of exps) { const b = exp(e.id); const c = b.commitments[b.commitments.length - 1]; if (c && c.proposed_next) out.push({ title: b.title, step: c.proposed_next }); } return out; })(),
+    next: (() => { const out = []; for (const e of exps) { const b = exp(e.id); const c = b.commitments[b.commitments.length - 1]; if (c && c.proposed_next) out.push({ experiment_id: e.id, title: b.title, step: c.proposed_next }); } return out; })(),
   };
 }
 
