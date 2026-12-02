@@ -1,6 +1,6 @@
 # Benchcraft
 
-Benchcraft is a tool that enables high-friction, productive science.
+Benchcraft is a tool that enables productive science at no cost.
 
 A lab notebook that runs on your own computer. You write your notes and your reading of the
 results first; then, if you want, the AI you already pay for (Claude or ChatGPT) argues with you.
