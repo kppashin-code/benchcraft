@@ -548,9 +548,7 @@ route("POST", "/projects/{pid}/glossary/define", async ({ pid }, b) => {
   return all("glossary").find((g) => g.project_id === Number(pid) && g.term.toLowerCase() === name.toLowerCase());
 });
 
-route("GET", "/connectors/suggested", () => [
-  { name: "OrganoidAgent (Zitnik Lab)", endpoint: "", key_env: "", note: "" },
-]);
+route("GET", "/connectors/suggested", () => []);
 route("GET", "/projects/{pid}/connectors", ({ pid }) => all("connector").filter((c) => c.project_id === Number(pid)).sort((a, b) => a.name.localeCompare(b.name)));
 route("POST", "/projects/{pid}/connectors", async ({ pid }, b) => {
   await ins("connector", { project_id: Number(pid), name: b.name, endpoint: b.endpoint || "", key_env: b.key_env || "", note: b.note || "", enabled: b.enabled ? 1 : 0 });
