@@ -7,14 +7,6 @@ TIMEOUT = 90
 
 SUGGESTED = [
     {
-        "name": "OrganoidAgent (Zitnik Lab)",
-        "endpoint": "",
-        "key_env": "ORGANOIDAGENT_API_KEY",
-        "note": "Point this at the endpoint the lab gives you. Benchcraft POSTs "
-                "{experiment, question} as JSON and stores whatever text comes back, "
-                "attributed to this connector.",
-    },
-    {
         "name": "BioRender",
         "endpoint": "",
         "key_env": "BIORENDER_API_KEY",
