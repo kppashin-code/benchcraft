@@ -93,7 +93,7 @@ buttons. Do not decorate headings with them.
 ## Layout
 
 - **Sidebar (left, 248px, resizable 200 to 360, collapsible with `[` or ⌘\\).** Holds the
-  project, search, pages (Today, Notebook, To-do, Voice), tools, the research log with its folders, and
+  project, search, pages (Today, Notebook, To-do, Capture), tools, the research log with its folders, and
   at the bottom the Agentic assistance switch and storage state.
 - **Workspace (centre).** A 44px top bar with the breadcrumb (project / folder / entry), the
   cycle stages and compact actions. Below it the content, at most 760px wide for reading.
@@ -108,10 +108,14 @@ buttons. Do not decorate headings with them.
   press and hold to pick a card up. Alt and an arrow moves the focused card a column.
 - **Panel (right, 320px, toggled with `]`).** Reference, papers and data for the last
   entry that was open. It stays beside every page.
-- **Voice.** Recording starts from anywhere (the top-bar mic, `R`, ⌘⇧R). The Voice page lists what
-  was said and what it did, each with Undo. It can add, edit, move and delete to-dos, start, open
-  and file entries, set an entry's question, make folders and run any palette command; anything that leaves the app, such as an email, waits
-  for Send. An entry's memos sit under its bench notes.
+- **Capture.** Recording starts from anywhere (the top-bar mic, `R`, ⌘⇧R); the Capture page also
+  has a one-line box for typed requests. It lists what was said or typed and what it did, each with
+  Undo where the change can be undone. It can add, edit, move and delete to-dos, start, open and
+  file entries, set an entry's question, make folders, run any palette command, and add or change
+  records in Bench, Freezer, Cell lines and Lab. Every change waits in the Save these? dialog
+  (`.cap-confirm`): the summary rows, Cancel and Save, and a listening indicator so a spoken yes, no
+  or correction answers it hands free; a correction re-plans, up to three times. Anything that
+  leaves the app, such as an email, waits for Send. An entry's memos sit under its bench notes.
 - **Below 1080px** the sidebar becomes an overlay drawer and the panel a sheet. Below 640px there
   is one column with a 16px gutter and no horizontal scroll.
 
