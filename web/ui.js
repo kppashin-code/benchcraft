@@ -225,8 +225,7 @@ function renderLog() {
   });
   $("#log").querySelectorAll("[data-delf]").forEach(el => el.onclick = async (ev) => {
     ev.stopPropagation();
-    await api(`/folders/${el.dataset.delf}`, "DELETE");
-    await refreshList();
+    confirmRemoveFolder(+el.dataset.delf);
   });
 
   let dragId = null;
@@ -926,6 +925,26 @@ async function confirmDeleteExperiment(id) {
   };
 }
 
+// A folder only groups entries: removing it keeps every entry, unfiled.
+function confirmRemoveFolder(id) {
+  const f = FOLDERS.find(x => x.id === id);
+  if (!f) return;
+  const n = LOG.filter(e => e.folder_id === id).length;
+  $("#modal-body").innerHTML = `
+    <h2>Remove "${esc(f.name)}"?</h2>
+    <p class="small muted">${n ? `Its ${n} ${n === 1 ? "entry stays" : "entries stay"}, unfiled.` : "It is empty."}</p>
+    <div class="row dlg-acts">
+      <button class="ghost" data-close>Keep it</button>
+      <button id="do-remove">Remove</button>
+    </div>`;
+  modal.showAsDialog();
+  $("#do-remove").onclick = async () => {
+    await api(`/folders/${id}`, "DELETE");
+    modal.close();
+    await refreshList();
+  };
+}
+
 function renderResolution(c, resp) {
   const r = c.resolution;
   const settled = r && r.verdict !== "unresolved";
@@ -1293,7 +1312,7 @@ function voiceAction(q, a, i) {
   let k = kind, v = "", acts = "";
   if (a.type === "memo") {
     if (a.state === "pick") {
-      k = "Memo";
+      k = "File in";
       v = `<select class="va-pick" data-q="${q.id}" data-i="${i}">${LOG.slice(0, 40).map(e => `<option value="${e.id}">${esc(e.title)}</option>`).join("")}</select>`;
       acts = LOG.length ? b("keep", "Save", true) : b("keepnew", "New entry", true);
     } else { k = `Memo in`; v = esc(a.title); acts = undone ? "" : b("play", PLAYING === a.rid ? "Pause" : "Play") + b("undo", "Undo"); }
