@@ -9,6 +9,7 @@ import { TEMPLATES, byId as templateById } from "./templates.js";
 import * as datafiles from "./datafiles.js";
 import { suggestQuery } from "./literature.js";
 import { findUses } from "./usage.js";
+import { weekOf, inWeek, localDay } from "./week.js";
 
 let store = null;
 let recs = [];
@@ -668,16 +669,29 @@ route("DELETE", "/experiments/{id}/papers/{key}", async ({ id, key }) => {
   return exp(id);
 });
 
+// The supervisor brief covers this week only: the readings, outcomes and challenges from it,
+// the claims that moved in it, and, written from the record, the runs.
 route("GET", "/projects/{pid}/brief", async ({ pid }) => {
   const project = need("project", pid, "project");
-  const exps = all("experiment").filter((e) => e.project_id === project.id).sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).map((e) => exp(e.id));
-  const input = P.briefInput(project, exps, claimsOf(recs, (c) => c.project_id === project.id));
-  if (!input) return { markdown: "_No locked commitments yet, nothing to brief on._" };
-  return { markdown: (await ask(input, { json: false })) + claimsAppendix(project.id) };
+  const w = weekOf();
+  const inW = (t) => inWeek(w, t);
+  const movedThisWeek = (c) => inW(c.locked_at) || (c.resolution && inW(c.resolution.created_at))
+    || c.challenges.some((ch) => inW(ch.created_at) || ch.responses.some((r) => inW(r.created_at)));
+  const exps = all("experiment").filter((e) => e.project_id === project.id).sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
+    .map((e) => exp(e.id)).map((e) => ({ ...e, commitments: e.commitments.filter(movedThisWeek) })).filter((e) => e.commitments.length);
+  const claims = claimsOf(recs, (c) => c.project_id === project.id).filter((c) => inW(c.created_at) || c.events.some((e) => inW(e.created_at)));
+  const runs = runsSection(weekRecord(project.id, w));
+  const input = P.briefInput(project, exps, claims);
+  if (!input) return { markdown: `_${w.title}: no readings, outcomes or claims this week, nothing to brief on._${runs}` };
+  return { markdown: (await ask(input, { json: false })) + runs + claimsAppendix(claims) };
 });
+// The entries run this week, from the record, not the model.
+function runsSection(wk) {
+  if (!wk.entries.length) return "";
+  return `\n\n## My runs\n\n${wk.entries.map((e) => `- ${e.title} _(${[...new Set(e.did)].join(", ")})_`).join("\n")}`;
+}
 // Written from the record, not by the model: each claim, what it rests on, and what is still owed.
-function claimsAppendix(pid) {
-  const cs = claimsOf(recs, (c) => c.project_id === pid);
+function claimsAppendix(cs) {
   if (!cs.length) return "";
   const line = (c) => {
     const src = claimSources(c);
@@ -746,7 +760,7 @@ const lineBundle = (l) => ({
 });
 const lines = (pid) => all("cell_line").filter((l) => l.project_id === Number(pid)).sort((a, b) => a.name.localeCompare(b.name)).map(lineBundle);
 const str = (v) => String(v ?? "").trim();
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDay(new Date());
 
 route("GET", "/projects/{pid}/freezer", ({ pid }) => freezer(pid));
 route("POST", "/projects/{pid}/storages", async ({ pid }, b) => {
@@ -919,7 +933,7 @@ export async function datasetRows(id) {
 
 route("POST", "/projects/{pid}/brief/to_drive", async ({ pid }, b) => {
   const project = need("project", pid, "project");
-  const f = await drive("create_file", { title: `${project.name} brief, ${new Date().toISOString().slice(0, 10)}`, textContent: b.markdown || "", contentMimeType: "text/markdown" });
+  const f = await drive("create_file", { title: `${weekOf().title}, ${project.name}`, textContent: b.markdown || "", contentMimeType: "text/markdown" });
   return { id: f.id, url: f.viewUrl || "" };
 });
 
@@ -1336,36 +1350,39 @@ route("GET", "/projects/{pid}/search", ({ pid }, _, q) => {
 
 // ---------- the week, compiled from the record without a model ----------
 
-route("GET", "/projects/{pid}/week", ({ pid }, _, q) => {
-  pid = Number(pid);
-  const end = q.get("end") ? new Date(q.get("end") + "T23:59:59") : new Date();
-  const start = new Date(end.getTime() - 7 * 86400000);
-  const inWeek = (t) => t && Date.parse(t) >= start.getTime() && Date.parse(t) <= end.getTime();
+// Everything the researcher did in this project in one local Monday-to-Sunday week.
+// Records without a project of their own (to-dos, cell-line events) count only through
+// an entry or a cell line that belongs to this project.
+function weekRecord(pid, w) {
+  const inW = (t) => inWeek(w, t);
   const exps = all("experiment").filter((e) => e.project_id === pid);
   const eids = new Set(exps.map((e) => e.id));
+  const lineIds = new Set(all("cell_line").filter((l) => l.project_id === pid).map((l) => l.id));
   const touched = new Map();
   const touch = (eid, what) => { if (!eids.has(eid)) return; const t = touched.get(eid) || { experiment_id: eid, title: (get("experiment", eid) || {}).title, did: [] }; t.did.push(what); touched.set(eid, t); };
-  for (const e of exps) if (inWeek(e.created_at)) touch(e.id, "started");
-  for (const n of all("note").filter((n) => inWeek(n.created_at) && !n.removed_at)) touch(n.experiment_id, "note");
-  const readings = all("commitment").filter((c) => eids.has(c.experiment_id) && inWeek(c.locked_at));
+  for (const e of exps) if (inW(e.created_at)) touch(e.id, "started");
+  for (const n of all("note").filter((n) => inW(n.created_at) && !n.removed_at)) touch(n.experiment_id, "note");
+  const readings = all("commitment").filter((c) => eids.has(c.experiment_id) && inW(c.locked_at));
   for (const c of readings) touch(c.experiment_id, "reading");
-  const outcomes = all("resolution").filter((r) => inWeek(r.created_at)).map((r) => ({ ...r, c: get("commitment", r.commitment_id) })).filter((r) => r.c && eids.has(r.c.experiment_id));
+  const outcomes = all("resolution").filter((r) => inW(r.created_at)).map((r) => ({ ...r, c: get("commitment", r.commitment_id) })).filter((r) => r.c && eids.has(r.c.experiment_id));
   for (const r of outcomes) touch(r.c.experiment_id, `outcome ${r.verdict}`);
-  const uses = all("reagent_use").filter((u) => inWeek(u.created_at) && (!u.experiment_id || eids.has(u.experiment_id)));
+  const uses = all("reagent_use").filter((u) => inW(u.created_at) && (!u.experiment_id || eids.has(u.experiment_id)));
   const byReagent = {};
   for (const u of uses) { const r = get("reagent", u.reagent_id); if (!r || r.project_id !== pid) continue; const k = r.name; (byReagent[k] ||= { name: k, unit: r.unit || "", amount: 0, n: 0 }); byReagent[k].amount += u.amount || 0; byReagent[k].n += 1; }
   return {
-    from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10),
+    from: w.from, to: w.to,
     entries: [...touched.values()],
     readings: readings.map((c) => ({ experiment_id: c.experiment_id, title: (get("experiment", c.experiment_id) || {}).title, interpretation: c.interpretation, confidence: c.confidence, surprise: c.surprise || "" })),
-    outcomes: outcomes.map((r) => ({ title: (get("experiment", r.c.experiment_id) || {}).title, verdict: r.verdict, notes: r.notes, confidence: r.c.confidence })),
-    advice: all("advice").filter((a) => eids.has(a.experiment_id) && (inWeek(a.created_at) || inWeek(a.weighed_at))).map((a) => ({ title: (get("experiment", a.experiment_id) || {}).title, source: a.source_type, said: a.said, stance: a.stance, my_reason: a.my_reason })),
+    outcomes: outcomes.map((r) => ({ experiment_id: r.c.experiment_id, title: (get("experiment", r.c.experiment_id) || {}).title, verdict: r.verdict, notes: r.notes, confidence: r.c.confidence })),
+    advice: all("advice").filter((a) => eids.has(a.experiment_id) && (inW(a.created_at) || inW(a.weighed_at))).map((a) => ({ experiment_id: a.experiment_id, title: (get("experiment", a.experiment_id) || {}).title, source: a.source_type, source_name: a.source_name || "", said: a.said, stance: a.stance, my_reason: a.my_reason })),
     reagents: Object.values(byReagent),
-    cells: all("line_event").filter((e) => inWeek(e.created_at)).map((e) => ({ line: (get("cell_line", e.cell_line_id) || {}).name, type: e.type, passage: e.passage, date: e.date })).filter((x) => x.line),
-    done: all("todo").filter((t) => !t.trashed_at && t.status === "done" && inWeek(t.updated_at)).map((t) => t.title),
-    next: (() => { const out = []; for (const e of exps) { const b = exp(e.id); const c = b.commitments[b.commitments.length - 1]; if (c && c.proposed_next) out.push({ title: b.title, step: c.proposed_next }); } return out; })(),
+    cells: all("line_event").filter((e) => lineIds.has(e.cell_line_id) && inW(e.date || e.created_at)).map((e) => ({ line: (get("cell_line", e.cell_line_id) || {}).name, type: e.type, passage: e.passage, date: e.date })).filter((x) => x.line),
+    done: all("todo").filter((t) => !t.trashed_at && t.status === "done" && eids.has(t.experiment_id) && inW(t.updated_at)).map((t) => t.title),
+    next: (() => { const out = []; for (const e of exps) { const b = exp(e.id); const c = b.commitments[b.commitments.length - 1]; if (c && c.proposed_next) out.push({ experiment_id: e.id, title: b.title, step: c.proposed_next }); } return out; })(),
   };
-});
+}
+
+route("GET", "/projects/{pid}/week", ({ pid }, _, q) => weekRecord(Number(pid), weekOf(q.get("end") || undefined)));
 
 // ---------- claims: what you stand behind, what it rests on, and every challenge to it ----------
 
