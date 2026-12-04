@@ -11,7 +11,8 @@ import { renderClaimsCard, wireClaims, evidenceOf, openClaims } from "./claims.j
 import { showWeek } from "./week.js";
 import { showCalc } from "./calc-page.js";
 import { showBench } from "./bench.js";
-import { showBrief, showGraph } from "./graph.js";
+import { showBrief } from "./graph.js";
+import { openMap } from "./map.js";
 import { UNLINKABLE, connRow, AI_ROWS, CONN_ROWS, aiRow, KEY_SPEC, setFolded, keyRow, foldSec, unlinkAll, unlinkedNow, themeBody, connState, syncActs, connOk, connOff, connWait, settingsOpen, setErr, LOGIN, waitFor, wireSignOut, paintGoogle } from "./settings.js";
 
 const $ = (s) => document.querySelector(s);
@@ -2451,7 +2452,10 @@ $("#btn-folder").onclick = async () => {
 
 $("#btn-brief").onclick = () => showBrief({ PROJECT, EXP, FOLDERS, AI });
 
-$("#btn-graph").onclick = () => showGraph({ PROJECT, openExperiment });
+// The decision map: every run as a tree, with claims and open questions on it. Claims open from it.
+async function toEntry(id) { await setPage("notebook"); await openExperiment(id); }
+const openDecisionMap = () => openMap(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, hereId: EXP ? EXP.id : null });
+$("#btn-map").onclick = openDecisionMap;
 
 let REAGENTS = [];
 let CONTACTS = [], QUESTIONS = [];
@@ -2717,7 +2721,6 @@ async function setPage(page) {
     $(id).toggleAttribute("aria-current", p === page);
   }
   $("#btn-pen").hidden = TODO_ON;
-  const toEntry = async (id) => { await setPage("notebook"); await openExperiment(id); };
   if (page === "todo") await showTodos($("#todoview"), PROJECT.id, toEntry);
   if (page === "voice") { renderVoicePage(); refreshVocabulary(); }
   if (page === "today") await showToday($("#todoview"), PROJECT.id, toEntry, (tool) => {
@@ -2733,7 +2736,6 @@ $("#pg-notebook").onclick = () => setPage("notebook");
 $("#pg-today").onclick = () => setPage("today");
 $("#pg-voice").onclick = () => setPage("voice");
 $("#btn-lab").onclick = () => openLab(PROJECT.id, TODO_ON ? null : EXP);
-$("#btn-claims").onclick = () => openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: async (id) => { await setPage("notebook"); await openExperiment(id); } });
 $("#btn-week").onclick = () => showWeek({ PROJECT, setPage, openExperiment, openBench });
 
 // Settings: what Benchcraft connects to, which AI answers, and how the app looks.
@@ -3049,11 +3051,11 @@ const COMMANDS = [
     { id: "tool.bench", title: "Bench", group: "Tools", icon: "test-tubes", keywords: "reagents shelf stock", keepPage: true, run: click("#btn-bench") },
     { id: "tool.freezer", title: "Freezer", group: "Tools", icon: "snowflake", keywords: "boxes samples", keepPage: true, run: click("#btn-freezer") },
     { id: "tool.lab", title: "Lab", group: "Tools", icon: "microscope", keywords: "bookings admin labels", keepPage: true, run: click("#btn-lab") },
-    { id: "tool.claims", title: "Claims", group: "Tools", icon: "shield-check", keepPage: true, run: click("#btn-claims") },
+    { id: "tool.map", title: "Decision map", group: "Tools", icon: "git-fork", keys: ["G", "M"], seq: "gm", keywords: "graph tree runs branches", keepPage: true, run: openDecisionMap },
+    { id: "tool.claims", title: "Claims", group: "Tools", icon: "shield-check", keywords: "questions challenges owed", keepPage: true, run: () => openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry }) },
     { id: "tool.brief", title: "Supervisor brief", group: "Tools", icon: "file-text", when: () => AI, keepPage: true, run: click("#btn-brief") },
     { id: "tool.week", title: "Week", group: "Tools", icon: "calendar-range", keywords: "summary friday", keepPage: true, run: click("#btn-week") },
     { id: "tool.slides", title: "Slides", group: "Tools", icon: "presentation", keywords: "deck lab meeting", keepPage: true, run: click("#btn-slides") },
-    { id: "tool.graph", title: "Graph", group: "Tools", icon: "git-fork", keywords: "decision tree map", keepPage: true, run: click("#btn-graph") },
     { id: "settings", title: "Settings", group: "Settings", icon: "settings", keywords: "api key theme appearance", keepPage: true, run: click("#btn-settings") },
     { id: "ai.toggle", title: "Turn agentic assistance on or off", group: "Settings", icon: "bot", keepPage: true, run: click("#btn-ai") },
 ];
