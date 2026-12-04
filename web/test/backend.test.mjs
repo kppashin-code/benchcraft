@@ -243,7 +243,7 @@ test("the example project loads once and keeps its chain sound", async () => {
   const fs = await import("node:fs");
   const dump = JSON.parse(fs.readFileSync(new URL("../lib/example.json", import.meta.url), "utf8"));
   const out = await B.importOldNotebook(dump, { example: true });
-  assert.equal(out.experiments, 5);
+  assert.equal(out.experiments, dump.experiments.length);
   assert.ok((await B.api("/projects")).some((x) => x.example && x.name.startsWith("Example: ")));
   await assert.rejects(B.importOldNotebook(dump, { example: true }), /already here/);
   assert.equal(await B.chainCheck(), null);
