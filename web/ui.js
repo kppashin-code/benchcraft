@@ -8,6 +8,11 @@ import { planInput as voicePlanInput, checkPlan as checkVoicePlan, looksLikeAddr
 import { openLab } from "./lab.js";
 import { loadRecords, runSave, undoSave, describeAction, confirmChanges } from "./capture.js";
 import { renderClaimsCard, wireClaims, evidenceOf, openClaims } from "./claims.js";
+import { showWeek } from "./week.js";
+import { showCalc } from "./calc-page.js";
+import { showBench } from "./bench.js";
+import { showBrief, showGraph } from "./graph.js";
+import { UNLINKABLE, connRow, AI_ROWS, CONN_ROWS, aiRow, KEY_SPEC, setFolded, keyRow, foldSec, unlinkAll, unlinkedNow, themeBody, connState, syncActs, connOk, connOff, connWait, settingsOpen, setErr, LOGIN, waitFor, wireSignOut, paintGoogle } from "./settings.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c =>
@@ -2444,286 +2449,21 @@ $("#btn-folder").onclick = async () => {
   renderLog();
 };
 
-$("#btn-brief").onclick = async () => {
-  $("#modal-body").innerHTML = `<h2>Supervisor brief</h2>
-    <p class="small muted">${SPIN} Assembling from your record</p>`;
-  modal.showModal();
-  try {
-    const { markdown } = await api(`/projects/${PROJECT.id}/brief`);
-    $("#modal-body").innerHTML = `<h2>Supervisor brief</h2>
-      <div class="brief">${esc(markdown).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")}</div>
-      <div class="row" style="margin-top:14px;flex-wrap:wrap">
-        <button id="brief-drive">Save to Google Drive</button>
-        <button class="ghost" id="brief-slides">Make slides</button>
-        <span class="tiny muted" id="brief-msg"></span>
-      </div>`;
-    $("#brief-drive").onclick = async () => {
-      $("#brief-msg").textContent = "Saving…";
-      try {
-        const out = await api(`/projects/${PROJECT.id}/brief/to_drive`, "POST", { markdown });
-        $("#brief-msg").innerHTML = out.url ? `Saved. <a href="${esc(out.url)}" target="_blank" rel="noopener">Open in Google Docs</a>` : "Saved to your Drive.";
-      } catch (e) { $("#brief-msg").textContent = e.message; }
-    };
-    $("#brief-slides").onclick = () => openSlides(PROJECT, EXP, FOLDERS, AI);
-  } catch (e) {
-    $("#modal-body").innerHTML = `<h2>Supervisor brief</h2><div class="err">${esc(e.message)}</div>`;
-  }
-};
+$("#btn-brief").onclick = () => showBrief({ PROJECT, EXP, FOLDERS, AI });
 
-$("#btn-graph").onclick = async () => {
-  const [g, cal] = await Promise.all([
-    api(`/projects/${PROJECT.id}/graph`),
-    api(`/projects/${PROJECT.id}/calibration`),
-  ]);
-  const byParent = {};
-  g.nodes.forEach(n => (byParent[n.parent || 0] ||= []).push(n));
-  const draw = (pid, depth) => (byParent[pid] || []).map(n => {
-    const move = n.confidence_after != null && n.confidence_after !== n.confidence
-      ? ` <span class="chip mini">${n.confidence} to ${n.confidence_after}</span>` : "";
-    return `<div style="margin-left:${depth * 20}px;padding:7px 0;${depth ? "border-left:1px solid var(--rule);padding-left:13px" : ""}">
-      <strong>${esc(n.title)}</strong>${n.confidence != null
-        ? ` <span class="conf muted small">confidence ${n.confidence}</span>` : ""}${move}
-      ${n.stance ? ` <span class="chip mini">${esc(n.stance)}</span>` : ""}
-      ${!n.challenged ? ` <span class="chip mini">unchallenged</span>` : ""}
-    </div>${draw(n.id, depth + 1)}`;
-  }).join("");
-
-  const stances = Object.entries(cal.stance_counts || {});
-  const pending = g.awaiting_verdict || [];
-  $("#modal-body").innerHTML = `<h2>Decision graph</h2>
-    ${draw(0, 0) || "<div class='small muted'>No experiments yet.</div>"}
-    <h3 style="margin-top:22px">Calibration</h3>
-    ${cal.resolved_n
-      ? `<div class="small">${cal.resolved_n} resolved call${cal.resolved_n > 1 ? "s" : ""}.
-         Brier score <strong>${cal.brier_score}</strong></div>
-         ${Object.entries(cal.buckets).map(([k, b]) =>
-           `<div class="small">Said ${k}: right ${b.mean_actual}% of the time
-            <span class="muted">(n=${b.n}, gap ${b.gap > 0 ? "+" : ""}${b.gap})</span></div>`).join("")}`
-      : `<div class="small muted">Nothing resolved yet.</div>`}
-    ${stances.length ? `<h3 style="margin-top:18px">After being challenged</h3>
-      <div class="small">${stances.map(([s, n]) => `${s}: ${n}`).join(", ")}</div>` : ""}
-    ${pending.length ? `<h3 style="margin-top:22px">Awaiting a verdict</h3>
-      ${pending.map(x => `<div class="small" style="padding:4px 0">
-        <button class="link" data-goto="${x.commitment_id}">${esc(x.title)}</button>
-        <span class="muted">stated ${x.confidence}</span>
-      </div>`).join("")}` : ""}`;
-  $("#modal-body").querySelectorAll("[data-goto]").forEach(el => el.onclick = async () => {
-    const node = g.nodes.find(n => n.commitment_id === +el.dataset.goto);
-    modal.close();
-    if (node) await openExperiment(node.id);
-  });
-  modal.showModal();
-};
+$("#btn-graph").onclick = () => showGraph({ PROJECT, openExperiment });
 
 let REAGENTS = [];
 let CONTACTS = [], QUESTIONS = [];
 
-function pctLeft(r) {
-  if (!r.amount_total || r.amount_left == null) return null;
-  return Math.max(0, Math.min(100, Math.round(100 * r.amount_left / r.amount_total)));
-}
-
-async function openBench() {
-  REAGENTS = await api(`/projects/${PROJECT.id}/reagents`);
-  const restock = await api(`/projects/${PROJECT.id}/restock`);
-  modal.classList.add("wide");
-  $("#modal-body").innerHTML = `
-    <h2>The bench</h2>
-
-    ${restock.length ? `<div class="card" style="background:var(--amber-soft);border-color:var(--amber-line)">
-      <h3 style="color:var(--amber)">Tell the lab manager</h3>
-      ${restock.map(r => `<div class="small" style="margin-bottom:5px">
-        <strong>${esc(r.name)}</strong>
-        ${r.status === "out" ? "is out" : `is down to ${r.amount_left}${esc(r.unit)}`}
-        ${r.percent_left != null ? `<span class="muted">(${r.percent_left}%)</span>` : ""}
-        ${r.supplier ? `<span class="muted">, ${esc(r.supplier)} ${esc(r.catalogue)}</span>` : ""}
-      </div>`).join("")}
-      <button class="ghost sm" id="copy-restock" style="margin-top:8px">Copy as a list</button>
-      <span class="tiny muted" id="copied" style="margin-left:8px"></span>
-    </div>` : ""}
-
-    <div class="shelf">
-      ${REAGENTS.map(r => {
-        const p = pctLeft(r);
-        return `<div class="vial ${r.status}" data-reagent="${r.id}">
-          ${r.status !== "ok" ? `<div class="flag">${r.status === "out" ? "out" : "low"}</div>` : ""}
-          ${p != null ? `<div class="fill" style="height:${p}%"></div>` : ""}
-          <div class="nm">${esc(r.name)}</div>
-          <div class="sub">${esc(r.supplier || r.kind)}${r.lot ? `, lot ${esc(r.lot)}` : ""}</div>
-          <div class="amt">${r.amount_left != null
-            ? `${r.amount_left}${esc(r.unit)}${r.amount_total ? ` of ${r.amount_total}` : ""}`
-            : `<span class="muted">no amount tracked</span>`}</div>
-          ${r.location ? `<div class="loc">${esc(r.location)}</div>` : ""}
-        </div>`;
-      }).join("")}
-      <div class="vial" id="add-reagent" style="border-style:dashed;justify-content:center;
-        align-items:center;color:var(--ink-3)">+ Add something</div>
-    </div>`;
-  modal.showModal();
-
-  const copy = $("#copy-restock");
-  if (copy) copy.onclick = async () => {
-    const text = restock.map(r =>
-      `${r.name}${r.lot ? ` (lot ${r.lot})` : ""}: ${r.status === "out" ? "out" : `${r.amount_left}${r.unit} left`}`
-      + `${r.supplier ? `, ${r.supplier} ${r.catalogue}` : ""}`).join("\n");
-    try { await navigator.clipboard.writeText(text); $("#copied").textContent = "copied"; }
-    catch { $("#copied").textContent = "copy did not work here"; }
-  };
-  $("#modal-body").querySelectorAll("[data-reagent]").forEach(el =>
-    el.onclick = () => openReagent(+el.dataset.reagent));
-  $("#add-reagent").onclick = () => reagentForm(null);
-}
-
-async function openReagent(id) {
-  const r = await api(`/reagents/${id}`);
-  const p = pctLeft(r);
-  modal.classList.add("wide");
-  $("#modal-body").innerHTML = `
-    <button class="link" id="back-bench">back to the bench</button>
-    <h2 style="margin-top:8px">${esc(r.name)}</h2>
-    <div class="small muted">${esc(r.kind)}${r.status !== "ok"
-      ? ` <span class="pill ${r.status === "out" ? "" : "on"}">${r.status}</span>` : ""}</div>
-
-    <dl class="kv" style="margin-top:16px">
-      ${r.supplier ? `<dt>Supplier</dt><dd>${esc(r.supplier)} ${esc(r.catalogue)}</dd>` : ""}
-      ${r.lot ? `<dt>Lot</dt><dd>${esc(r.lot)}</dd>` : ""}
-      ${r.concentration ? `<dt>Concentration</dt><dd>${esc(r.concentration)}</dd>` : ""}
-      ${r.amount_left != null ? `<dt>Left</dt><dd>${r.amount_left}${esc(r.unit)}${
-        r.amount_total ? ` of ${r.amount_total}${esc(r.unit)}` : ""}${
-        p != null ? ` <span class="muted">(${p}%)</span>` : ""}</dd>` : ""}
-      ${r.location ? `<dt>Where</dt><dd>${esc(r.location)}</dd>` : ""}
-      ${r.opened_at ? `<dt>Opened</dt><dd>${esc(r.opened_at)}</dd>` : ""}
-      ${r.expires_at ? `<dt>Expires</dt><dd>${esc(r.expires_at)}</dd>` : ""}
-    </dl>
-    ${r.notes ? `<p class="small" style="margin-top:14px">${esc(r.notes)}</p>` : ""}
-
-    ${r.components.length ? `<h3 style="margin-top:22px">What is in it</h3>
-      <dl class="kv">${r.components.map(c => `
-        <dt style="text-transform:none;font-weight:400;font-size:13px;color:var(--ink)">
-          ${esc(c.name)}</dt>
-        <dd>${esc(c.final_conc)}
-          ${c.source_name ? `<span class="muted">from ${esc(c.source_name)}${
-            c.source_lot ? `, lot ${esc(c.source_lot)}` : ""}</span>` : ""}
-          <button class="link" data-delcomp="${c.id}">remove</button></dd>`).join("")}</dl>`
-      : ""}
-    <div class="rg-line rg-comp">
-      <input id="comp-name" placeholder="component">
-      <input id="comp-conc" placeholder="final conc.">
-      <select id="comp-src">
-        <option value="">made from</option>
-        ${REAGENTS.filter(x => x.id !== r.id).map(x =>
-          `<option value="${x.id}">${esc(x.name)}</option>`).join("")}
-      </select>
-      <button class="ghost" id="comp-add">Add</button>
-    </div>
-
-    ${r.used_in.length ? `<div class="small muted" style="margin-top:12px">
-      Goes into: ${r.used_in.map(u => esc(u.name)).join(", ")}.</div>` : ""}
-
-    <h3 style="margin-top:24px">Used in</h3>
-    ${r.uses.length ? r.uses.map(u => `<div class="small" style="margin-bottom:5px">
-      ${u.experiment_title ? `<strong>${esc(u.experiment_title)}</strong>` : "<em>no entry</em>"}
-      ${u.amount ? `, ${u.amount}${esc(r.unit)}` : ""}
-      ${u.note ? `, ${esc(u.note)}` : ""}
-      <span class="muted tiny">${u.created_at.slice(0, 10)}</span>
-      <button class="link" data-deluse="${u.id}">undo</button>
-    </div>`).join("") : `<div class="small muted">Not logged against anything yet.</div>`}
-
-    <div class="rg-line rg-use">
-      <input id="use-amt" type="number" step="any" placeholder="amount">
-      <input id="use-note" placeholder="what for">
-      <button class="ghost" id="use-add">Log use${EXP ? " here" : ""}</button>
-    </div>
-
-    <div class="row" style="margin-top:22px">
-      <button class="ghost sm" id="edit-reagent">Edit details</button>
-      <button class="ghost sm" id="archive-reagent">Archive</button>
-    </div>
-    <div class="err" id="r-err"></div>`;
-
-  $("#back-bench").onclick = openBench;
-  $("#comp-add").onclick = async () => {
-    const name = $("#comp-name").value.trim();
-    if (!name) return;
-    await api(`/reagents/${id}/components`, "POST", {
-      name, final_conc: $("#comp-conc").value.trim(),
-      source_reagent_id: $("#comp-src").value ? +$("#comp-src").value : null,
-    });
-    openReagent(id);
-  };
-  $("#modal-body").querySelectorAll("[data-delcomp]").forEach(el => el.onclick = async () => {
-    await api(`/components/${el.dataset.delcomp}`, "DELETE"); openReagent(id);
-  });
-  $("#use-add").onclick = async () => {
-    const amt = $("#use-amt").value;
-    await api(`/reagents/${id}/use`, "POST", {
-      experiment_id: EXP ? EXP.id : null,
-      amount: amt ? +amt : null, note: $("#use-note").value.trim(),
-    });
+const openBench = () => showBench({
+  PROJECT, EXP,
+  setReagents: (list) => { REAGENTS = list; },
+  refresh: async () => {
     if (EXP) EXP = await api(`/experiments/${EXP.id}`);
     render();
-    openReagent(id);
-  };
-  $("#modal-body").querySelectorAll("[data-deluse]").forEach(el => el.onclick = async () => {
-    await api(`/uses/${el.dataset.deluse}`, "DELETE");
-    if (EXP) { EXP = await api(`/experiments/${EXP.id}`); render(); }
-    openReagent(id);
-  });
-  $("#edit-reagent").onclick = () => reagentForm(r);
-  $("#archive-reagent").onclick = async () => {
-    await api(`/reagents/${id}`, "DELETE"); openBench();
-  };
-}
-
-function reagentForm(r) {
-  const v = (k, d = "") => esc(r && r[k] != null ? r[k] : d);
-  $("#modal-body").innerHTML = `
-    <button class="link" id="back-bench2">back to the bench</button>
-    <h2 style="margin-top:8px">${r ? "Edit" : "Add"}</h2>
-    <label>Name</label><input id="f-name" value="${v("name")}">
-    <div class="ctx-row rg-2">
-      <div><label>Supplier</label><input id="f-supplier" value="${v("supplier")}"></div>
-      <div><label>Catalogue</label><input id="f-cat" value="${v("catalogue")}"></div>
-    </div>
-    <div class="ctx-row rg-2">
-      <div><label>Lot</label><input id="f-lot" value="${v("lot")}"></div>
-      <div><label>Concentration</label><input id="f-conc" value="${v("concentration")}"></div>
-    </div>
-    <div class="ctx-row rg-4">
-      <div><label>Total</label><input id="f-total" type="number" step="any" value="${v("amount_total")}"></div>
-      <div><label>Left</label><input id="f-left" type="number" step="any" value="${v("amount_left")}"></div>
-      <div><label>Unit</label><input id="f-unit" value="${v("unit")}"></div>
-      <div><label>Warn at</label><input id="f-low" type="number" step="any" value="${v("low_at")}"></div>
-    </div>
-    <label>Where you left it</label>
-    <input id="f-loc" value="${v("location")}">
-    <div class="ctx-row rg-2">
-      <div><label>Opened</label><input id="f-opened" type="date" value="${v("opened_at")}"></div>
-      <div><label>Expires</label><input id="f-exp" type="date" value="${v("expires_at")}"></div>
-    </div>
-    <label>Notes</label><textarea id="f-notes" rows="2">${v("notes")}</textarea>
-    <div class="form-acts"><button id="f-save">Save</button></div>
-    <div class="err" id="f-err"></div>`;
-  $("#back-bench2").onclick = openBench;
-  $("#f-save").onclick = async () => {
-    const num = (id) => $(id).value === "" ? null : +$(id).value;
-    const body = {
-      name: $("#f-name").value.trim(), kind: (r && r.kind) || "reagent",
-      supplier: $("#f-supplier").value.trim(), catalogue: $("#f-cat").value.trim(),
-      lot: $("#f-lot").value.trim(), concentration: $("#f-conc").value.trim(),
-      unit: $("#f-unit").value.trim(), amount_total: num("#f-total"),
-      amount_left: num("#f-left"), low_at: num("#f-low"),
-      location: $("#f-loc").value.trim(), opened_at: $("#f-opened").value,
-      expires_at: $("#f-exp").value, notes: $("#f-notes").value.trim(),
-    };
-    if (!body.name) { $("#f-err").textContent = "A name, at least."; return; }
-    try {
-      if (r) await api(`/reagents/${r.id}`, "PUT", body);
-      else await api(`/projects/${PROJECT.id}/reagents`, "POST", body);
-      openBench();
-    } catch (e) { $("#f-err").textContent = e.message; }
-  };
-}
+  },
+});
 
 $("#btn-bench").onclick = openBench;
 $("#btn-freezer").onclick = () => { modal.classList.add("wide"); openFreezer(PROJECT.id, TODO_ON ? null : EXP, async () => { if (EXP && !TODO_ON) { EXP = await api(`/experiments/${EXP.id}`); } }); };
@@ -2738,97 +2478,18 @@ modal.addEventListener("close", () => {
   }
 });
 
-let TEMPLATES = [], CALC = { kind: "dilution", result: null };
+let TEMPLATES = [];
 
-const CALC_FORMS = {
-  dilution: { label: "Dilution, C1V1 = C2V2", fields: [
-    ["c1", "stock conc.", "number", 1], ["c1_unit", "", "molar", "M"],
-    ["c2", "target conc.", "number", 100], ["c2_unit", "", "molar", "mM"],
-    ["v2", "final volume", "number", 50], ["v2_unit", "", "volume", "mL"]] },
-  molarity: { label: "Mass for a molarity", fields: [
-    ["mw", "MW (g/mol)", "number", 294.19],
-    ["molarity", "concentration", "number", 100], ["m_unit", "", "molar", "mM"],
-    ["volume", "volume", "number", 50], ["v_unit", "", "volume", "mL"]] },
-  percent: { label: "Percent solution, w/v", fields: [
-    ["percent", "percent", "number", 2],
-    ["volume", "volume", "number", 50], ["v_unit", "", "volume", "mL"]] },
-  serial: { label: "Serial dilution", fields: [
-    ["start", "starting conc.", "number", 1], ["unit", "", "molar", "mM"],
-    ["fold", "fold per step", "number", 10], ["steps", "steps", "number", 5]] },
-  seeding: { label: "Cell seeding", fields: [
-    ["density", "cells per unit", "number", 50000],
-    ["area_or_volume", "amount", "number", 6], ["unit", "unit name", "text", "cm2"]] },
-  rcf: { label: "rpm to x g", fields: [
-    ["rpm", "rpm", "number", 3000], ["radius_mm", "rotor radius (mm)", "number", 95]] },
-  rpm: { label: "x g to rpm", fields: [
-    ["rcf", "x g", "number", 300], ["radius_mm", "rotor radius (mm)", "number", 95]] },
-};
-const MOLAR_UNITS = ["M", "mM", "uM", "nM", "pM"];
-const VOL_UNITS = ["L", "mL", "uL", "nL"];
-
-function openCalc() {
-  modal.classList.remove("wide");
-  drawCalc();
-  modal.showModal();
-}
-
-function drawCalc() {
-  const form = CALC_FORMS[CALC.kind];
-  const field = ([key, label, type, dflt]) => {
-    if (type === "molar" || type === "volume") {
-      const opts = type === "molar" ? MOLAR_UNITS : VOL_UNITS;
-      return `<div><label>${esc(label || "unit")}</label>
-        <select data-arg="${key}">${opts.map(u =>
-          `<option ${u === dflt ? "selected" : ""}>${u}</option>`).join("")}</select></div>`;
-    }
-    return `<div><label>${esc(label)}</label>
-      <input data-arg="${key}" type="${type}" step="any" value="${esc(dflt)}"></div>`;
-  };
-
-  $("#modal-body").innerHTML = `
-    <h2>Calculator</h2>
-    <div class="chips" style="margin-bottom:14px">
-      ${Object.entries(CALC_FORMS).map(([k, f]) =>
-        `<span class="chip ${k === CALC.kind ? "on" : ""}" data-kind="${k}">${esc(f.label)}</span>`).join("")}
-    </div>
-    <div class="calc-grid">${form.fields.map(field).join("")}</div>
-    <div style="margin-top:14px"><button id="calc-go">Work it out</button></div>
-    <div class="err" id="calc-err"></div>
-    ${CALC.result ? `<div class="calc-out">
-      <div class="ans">${esc(CALC.result.answer)}</div>
-      <div class="frm">${esc(CALC.result.formula)}</div>
-      <div class="stp">${CALC.result.steps.map(esc).join("<br>")}</div>
-      ${EXP ? `<button class="ghost sm" id="calc-save" style="margin-top:12px">
-        Save into this entry</button>
-        <span class="tiny muted" id="calc-saved" style="margin-left:8px"></span>` : ""}
-    </div>` : ""}`;
-
-  $("#modal-body").querySelectorAll("[data-kind]").forEach(el => el.onclick = () => {
-    CALC.kind = el.dataset.kind; CALC.result = null; drawCalc();
-  });
-  $("#calc-go").onclick = async () => {
-    const args = {};
-    $("#modal-body").querySelectorAll("[data-arg]").forEach(el => {
-      args[el.dataset.arg] = el.type === "number" ? +el.value : el.value;
-    });
-    try {
-      CALC.result = await api("/calc", "POST", { kind: CALC.kind, args });
-      drawCalc();
-    } catch (e) { $("#calc-err").textContent = e.message; }
-  };
-  const save = $("#calc-save");
-  if (save) save.onclick = async () => {
-    const r = CALC.result;
+$("#btn-calc").onclick = () => showCalc({
+  EXP,
+  saveNote: async (r) => {
     EXP = await api(`/experiments/${EXP.id}/notes`, "POST", {
       body: `${r.answer}. ${r.formula}. ${r.steps.join("; ")}`,
       source: "calculation",
     });
     render();
-    $("#calc-saved").textContent = "saved into your bench notes";
-  };
-}
-
-$("#btn-calc").onclick = openCalc;
+  },
+});
 
 const NARROW = window.matchMedia("(max-width: 1080px)");
 function showPane(which) {
@@ -2878,83 +2539,6 @@ function openSearch() {
       if (r.tool === "glossary") { TAB = "ref"; renderRail(); }
     });
   }
-}
-
-// The week, compiled straight from the record, for supervision or your own Friday look back.
-const WK_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const WK_DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const wkDate = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
-const wkYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-// "Mon 1 – Sun 7 Dec", "Mon 30 Nov – Sun 6 Dec", with the year only when it is not this one.
-function weekRange(from, to) {
-  const a = wkDate(from), b = wkDate(to), yr = b.getFullYear() !== new Date().getFullYear() ? ` ${b.getFullYear()}` : "";
-  const left = `${WK_DAY[a.getDay()]} ${a.getDate()}${a.getMonth() !== b.getMonth() ? ` ${WK_MON[a.getMonth()]}` : ""}${a.getFullYear() !== b.getFullYear() ? ` ${a.getFullYear()}` : ""}`;
-  return `${left} – ${WK_DAY[b.getDay()]} ${b.getDate()} ${WK_MON[b.getMonth()]}${yr}`;
-}
-const WK_VERDICT = { held: "mk", partly: "part", overturned: "bad" };
-async function openWeek(end) {
-  modal.classList.add("wide");
-  const w = await api(`/projects/${PROJECT.id}/week${end ? `?end=${end}` : ""}`);
-  const text = weekText(w);
-  const go = (kind, id, label) => `<button class="link" data-wgo="${kind}" data-wid="${id ?? ""}">${esc(label || "untitled")}</button>`;
-  const sections = [
-    ["Entries", w.entries.map(e => `${go("exp", e.experiment_id, e.title)} <span class="muted">${esc([...new Set(e.did)].join(", "))}</span>`)],
-    ["Readings", w.readings.map(r => `${go("exp", r.experiment_id, r.title)}: ${esc(r.interpretation)}`)],
-    ["Results", w.outcomes.map(o => `${go("exp", o.experiment_id, o.title)} <span class="pill ${WK_VERDICT[o.verdict] || ""}">${esc(o.verdict)}</span>`)],
-    ["Advice", w.advice.map(a => `${go("exp", a.experiment_id, a.title)}: ${esc(a.said)} <span class="muted">${esc([a.source === "model" ? "" : a.source_name || a.source, a.stance].filter(Boolean).join(", "))}</span>${a.source === "model" ? ` <span class="pill on">AI</span>` : ""}`)],
-    ["Used", w.reagents.map(r => `${go("bench", "", r.name)}${r.amount ? `, ${+r.amount.toFixed(3)} ${esc(r.unit)}` : ""}`).concat(w.cells.map(c => `${go("freezer", "", c.line)} ${esc(c.type)}${c.passage ? ` P${esc(c.passage)}` : ""}`))],
-    ["Done", w.done.map(d => go("todo", "", d))],
-    ["Next", w.next.map(n => `${go("exp", n.experiment_id, n.title)}: ${esc(n.step)}`)],
-  ];
-  const full = new Set(["Next"]);
-  const empty = sections.filter(([, xs]) => !xs.length).map(([t]) => t.toLowerCase());
-  $("#modal-body").innerHTML = `<div class="wk-head"><h2>Week</h2><span class="wk-range">${esc(weekRange(w.from, w.to))}</span>
-      <button class="icon" id="wk-prev" aria-label="Previous week" title="Previous week"><i data-lucide="chevron-left"></i></button><button class="icon" id="wk-next" aria-label="Next week" title="Next week"><i data-lucide="chevron-right"></i></button>
-      <button class="ghost sm" id="wk-copy">Copy</button><button class="ghost sm" id="wk-drive">Save to Drive</button></div>
-    <div class="week">
-      <section class="full" id="wk-cal" hidden><h3>Calendar</h3><div class="wk-cal"></div></section>
-      ${sections.filter(([, xs]) => xs.length).map(([t, xs]) => `<section${full.has(t) ? ` class="full"` : ""}><h3>${t}</h3><ul class="wk">${xs.map(x => `<li>${x}</li>`).join("")}</ul></section>`).join("")}
-    </div>
-    <p class="tiny muted wk-foot">${empty.length ? `Nothing this week: ${esc(empty.join(", "))}.` : ""} <span id="wk-msg"></span></p>`;
-  window.BenchShell?.paintIcons($("#modal-body"));
-  if (!modal.open) modal.showModal();
-  const shift = (n) => { const d = wkDate(w.from); d.setDate(d.getDate() + n); return wkYmd(d); };
-  $("#wk-prev").onclick = () => openWeek(shift(-7));
-  $("#wk-next").onclick = () => openWeek(shift(7));
-  $("#modal-body").querySelectorAll("[data-wgo]").forEach(b => b.onclick = async () => {
-    const kind = b.dataset.wgo;
-    modal.close();
-    if (kind === "exp") { await setPage("notebook"); return openExperiment(+b.dataset.wid); }
-    if (kind === "todo") return setPage("todo");
-    if (kind === "bench") return openBench();
-    if (kind === "freezer") return $("#btn-freezer").click();
-  });
-  $("#wk-copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("#wk-msg").textContent = "Copied"; } catch { $("#wk-msg").textContent = "Copy did not work here"; } };
-  $("#wk-drive").onclick = async () => {
-    $("#wk-msg").textContent = "Saving…";
-    try { const out = await api(`/projects/${PROJECT.id}/brief/to_drive`, "POST", { markdown: text }); $("#wk-msg").innerHTML = out.url ? `<a href="${esc(out.url)}" target="_blank" rel="noopener">Open in Google Docs</a>` : "Saved"; }
-    catch (e) { $("#wk-msg").textContent = e.message; }
-  };
-  // The calendar comes last and quietly: if no calendar is connected the box stays hidden.
-  const days = Array.from({ length: 7 }, (_, i) => shift(i));
-  const got = await Promise.all(days.map(d => api(`/calendar/day?date=${d}`).then(r => r.events || [], () => null)));
-  const box = $("#wk-cal");
-  if (!box || !box.isConnected || got.every(x => x === null) || !got.some(x => x && x.length)) return;
-  const time = (e) => e.allDay ? "All day" : new Date(e.start).toTimeString().slice(0, 5);
-  box.querySelector(".wk-cal").innerHTML = days.map((d, i) => { const dd = wkDate(d); return `<div class="wk-day"><b>${WK_DAY[dd.getDay()]} ${dd.getDate()}</b>${(got[i] || []).map(e => e.link ? `<a href="${esc(e.link)}" target="_blank" rel="noopener">${esc(time(e))} ${esc(e.title)}</a>` : `<span>${esc(time(e))} ${esc(e.title)}</span>`).join("")}</div>`; }).join("");
-  box.hidden = false;
-}
-function weekText(w) {
-  const L = [`# Week, ${weekRange(w.from, w.to)}`, ""];
-  const part = (t, xs) => { if (xs.length) L.push(`## ${t}`, "", ...xs.map(x => `- ${x}`), ""); };
-  part("Entries", w.entries.map(e => `${e.title} (${[...new Set(e.did)].join(", ")})`));
-  part("Readings", w.readings.map(r => `${r.title}: ${r.interpretation}`));
-  part("Results", w.outcomes.map(o => `${o.title}: ${o.verdict}`));
-  part("Advice", w.advice.map(a => `${a.title}: ${a.said} (${[a.source === "model" ? "AI" : a.source_name || a.source, a.stance].filter(Boolean).join(", ")})`));
-  part("Used", w.reagents.map(r => `${r.name}${r.amount ? `, ${+r.amount.toFixed(3)} ${r.unit}` : ""}`).concat(w.cells.map(c => `${c.line} ${c.type}${c.passage ? ` P${c.passage}` : ""}`)));
-  part("Done", w.done);
-  part("Next", w.next.map(n => `${n.title}: ${n.step}`));
-  return L.join("\n");
 }
 
 // A short first-run setup: who you are, what you want to get better at, and how much help you want.
@@ -3150,50 +2734,10 @@ $("#pg-today").onclick = () => setPage("today");
 $("#pg-voice").onclick = () => setPage("voice");
 $("#btn-lab").onclick = () => openLab(PROJECT.id, TODO_ON ? null : EXP);
 $("#btn-claims").onclick = () => openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: async (id) => { await setPage("notebook"); await openExperiment(id); } });
-$("#btn-week").onclick = () => openWeek();
+$("#btn-week").onclick = () => showWeek({ PROJECT, setPage, openExperiment, openBench });
 
 // Settings: what Benchcraft connects to, which AI answers, and how the app looks.
 let SET_TAB = "connections", KEY_EDIT = "";
-// The official Claude mark (Simple Icons, CC0), in Claude orange.
-const CLAUDE_MARK = `<svg class="conn-mark" viewBox="0 0 24 24" aria-hidden="true"><path fill="#D97757" d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg>`;
-// The OpenAI mark (Simple Icons, CC0), in the text colour.
-const OPENAI_MARK = `<svg class="conn-mark fg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg>`;
-// Google's four-colour G.
-const GOOGLE_MARK = `<svg class="conn-mark" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
-// The GitHub mark (Simple Icons, CC0), in the text colour.
-const GITHUB_MARK = `<svg class="conn-mark fg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>`;
-// The Zotero Z (Simple Icons, CC0), in Zotero red.
-const ZOTERO_MARK = `<svg class="conn-mark" viewBox="0 0 24 24" aria-hidden="true"><path fill="#CC2936" d="M21.231 2.462 7.18 20.923h14.564V24H2.256v-2.462L16.308 3.076H2.975V0h18.256v2.462z"/></svg>`;
-const MARKS = { claude: CLAUDE_MARK, openai: OPENAI_MARK, google: GOOGLE_MARK, github: GITHUB_MARK, zotero: ZOTERO_MARK };
-// What "Unlink all" covers: the linkable rows of the Connections and AI sections.
-const UNLINKABLE = ["github", "zotero", "api", "openai"];
-const connRow = (id, icon, name) => `<div class="conn-row" data-conn="${id}">${MARKS[icon] || `<i data-lucide="${icon}"></i>`}<div class="conn-name">${name}</div><div class="conn-state">${SPIN}</div><div class="conn-act"></div></div>`;
-// The AI section: the four sources a model call can use; the one picked answers (settings ai_source).
-const AI_ROWS = [["claude", "claude", "Claude"], ["chatgpt", "openai", "ChatGPT"], ["api", "key-round", "Anthropic API key"], ["openai", "key-round", "OpenAI API key"]];
-const CONN_ROWS = [["google", "google", "Google"], ["github", "github", "GitHub"], ["zotero", "zotero", "Zotero"]];
-const aiRow = (id, icon, name) => connRow(id, icon, name).replace('class="conn-row"', 'class="conn-row pickable"')
-  .replace(`data-conn="${id}">`, `data-conn="${id}"><button class="conn-pick" role="radio" aria-checked="false" tabindex="-1" aria-label="${name}"></button>`);
-const KEY_SPEC = {
-  api: { ok: /^sk-ant-/, hint: "sk-ant-…", label: "Anthropic API key", err: "Anthropic API keys start with sk-ant-." },
-  openai: { ok: /^sk-(?!ant-)/, hint: "sk-…", label: "OpenAI API key", err: "OpenAI API keys start with sk-." },
-  zotero: { ok: /^[A-Za-z0-9]+$/, hint: "Zotero API key", label: "Zotero API key", err: "Zotero API keys are letters and digits." },
-};
-// The three foldable sections; which are folded is remembered in this browser.
-const FOLD_KEY = "benchcraft.settingsFolded";
-const folded = () => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || "[]"); } catch { return []; } };
-function setFolded(id, shut) {
-  const list = folded().filter(x => x !== id);
-  try { localStorage.setItem(FOLD_KEY, JSON.stringify(shut ? [...list, id] : list)); } catch { /* storage blocked */ }
-}
-const keyRow = (spec) => `<div class="row conn-key" id="set-key-row">
-        <input id="set-key" type="password" autocomplete="off" spellcheck="false" placeholder="${spec.hint}" aria-label="${spec.label}">
-        <button id="set-key-save">Save</button>
-      </div>`;
-const foldSec = (id, title, inner) => `<details class="set-fold" data-fold="${id}"${folded().includes(id) ? "" : " open"}>
-      <summary><span>${title}</span><i data-lucide="chevron-down"></i></summary>
-      ${inner}
-    </details>`;
-const unlinkAll = `<div class="conn-foot"><button class="quiet sm" id="set-unlink-all">Unlink all</button></div>`;
 
 // Unlinking is a preference kept in settings; nothing is signed out and no key is deleted.
 async function setUnlinked(list) {
@@ -3212,28 +2756,7 @@ async function setUnlinked(list) {
   renderRail();
   return s;
 }
-const unlinkedNow = async () => (await api("/settings")).unlinked || [];
 
-// Settings > Theme: the mode, then the colour scheme; Custom shows its three picks.
-function themeBody(theme) {
-  const sh = window.BenchShell, scheme = sh?.scheme() || "", picks = sh?.custom() || {};
-  const chip = (attr, v, l, on) => `<button class="chip ${on ? "on" : ""}" role="radio" aria-checked="${on}" ${attr}="${v}">${l}</button>`;
-  return `<section class="set-sec">
-      <h3>Mode</h3>
-      <div class="row" role="radiogroup" aria-label="Mode">
-        ${[["", "Match system"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => chip("data-theme-pick", v, l, theme === v)).join("")}
-      </div>
-    </section>
-    <section class="set-sec">
-      <h3>Colours</h3>
-      <div class="row" role="radiogroup" aria-label="Colours">
-        ${(sh?.schemes || []).map(([v, l]) => chip("data-scheme-pick", v, l, scheme === v)).join("")}
-      </div>
-      ${scheme === "custom" ? `<div class="set-colours">
-        ${[["bg", "Background"], ["fg", "Text"], ["accent", "Accent"]].map(([k, l]) => `<label><input type="color" data-custom="${k}" value="${esc(picks[k] || "")}"><span>${l}</span></label>`).join("")}
-      </div>` : ""}
-    </section>`;
-}
 function wireTheme() {
   const body = $("#modal-body"), sh = window.BenchShell;
   body.querySelectorAll("[data-theme-pick]").forEach(b => b.onclick = () => { sh?.setTheme(b.dataset.themePick); openSettings(); });
@@ -3275,33 +2798,6 @@ async function openSettings() {
   paintConnections();
 }
 
-// One row's state and its control. act is one of ACTS or empty, so every row lines up; an
-// array of acts gives two buttons and returns both.
-const ACTS = {
-  unlink: "Unlink", link: "Link", add: "Add", addkey: "Add key", signin: "Sign in", signout: "Sign out",
-  remove: "Remove", copy: "Copy", turnon: "Turn on", cancel: "Cancel", download: "Download", setup: "Set up",
-};
-const QUIET_ACTS = ["unlink", "signout", "remove", "cancel"];
-function connState(id, html, act = "") {
-  const row = document.querySelector(`[data-conn="${id}"]`);
-  if (!row) return null;
-  row.querySelector(".conn-state").innerHTML = html;
-  const acts = [act].flat().filter(a => ACTS[a]);
-  row.querySelector(".conn-act").innerHTML = acts.map(a => `<button class="${QUIET_ACTS.includes(a) ? "quiet" : "ghost"} sm">${ACTS[a]}</button>`).join("");
-  syncActs();
-  const btns = [...row.querySelectorAll(".conn-act button")];
-  return Array.isArray(act) ? btns : btns[0] || null;
-}
-// When any row holds two buttons, every list widens its button column, so all three sections line up.
-function syncActs() {
-  const lists = document.querySelectorAll("#modal-body .conn-list");
-  const two = [...lists].some(l => [...l.querySelectorAll(".conn-act")].some(a => a.children.length > 1));
-  lists.forEach(l => l.classList.toggle("two-act", two));
-}
-const connOk = (t) => `<span class="conn-ok">${t}</span>`, connOff = (t) => `<span class="conn-off">${t}</span>`;
-const connWait = (t) => `<span class="conn-off">${SPIN} ${t}</span>`;
-const settingsOpen = () => modal.open && !!$("#set-conn");
-function setErr(t = "") { const err = $("#set-err"); if (err) err.textContent = t; }
 // Wires a row's Unlink or Link button to the unlinked list, then repaints the tab.
 function connToggle(btn, id, unlink) {
   if (!btn) return;
@@ -3403,34 +2899,6 @@ function paintKeyRow(kind, key) {
   syncActs();
 }
 
-// Signing in happens in the browser; the row polls until the account reports signed in, for
-// up to three minutes. LOGIN holds each wait's deadline, so a newer wait or a sign-out ends it.
-const LOGIN = {};
-function waitFor(id, done, repaint, ms = 180_000) {
-  const until = Date.now() + ms;
-  LOGIN[id] = until;
-  const poll = async () => {
-    if (LOGIN[id] !== until) return;
-    const ok = await done();
-    if (LOGIN[id] !== until) return;
-    if (!ok && Date.now() < until) return setTimeout(poll, 2000);
-    delete LOGIN[id];
-    if (settingsOpen()) repaint();
-  };
-  setTimeout(poll, 2000);
-}
-// A quiet sign-out: the row waits, then shows whatever the account now says.
-function wireSignOut(btn, id, out, repaint) {
-  if (!btn) return;
-  btn.onclick = async () => {
-    setErr();
-    btn.disabled = true;
-    connState(id, connWait(""));
-    try { await out(); } catch (e) { setErr(e.detail || e.message); }
-    if (settingsOpen()) repaint();
-  };
-}
-
 // Claude and ChatGPT plans sign in through their own CLI, which opens the browser. Both
 // sign-ins are Benchcraft's own (see llm.ACCOUNTS), so Sign out leaves the rest of the computer signed in.
 async function paintPlan(id) {
@@ -3462,61 +2930,6 @@ function waitForPlan(id) {
     if (st.ready) { paintAi(); checkAiReady(); }
     return st.ready;
   }, () => paintPlan(id));
-}
-
-// Google: Benchcraft's own sign-in for Calendar and Gmail. The server opens Google's page.
-async function paintGoogle() {
-  if (LOGIN.google) return connState("google", connWait("Waiting for browser"));
-  const st = await platform.google.status();
-  if (LOGIN.google) return;
-  if (st && !st.configured) {
-    const b = connState("google", connOff("Not set up"), "setup");
-    if (b) b.onclick = googleSetup;
-    return;
-  }
-  if (!st) return connState("google", connOff("Not set up"));
-  if (st.connected) {
-    const scopes = (st.scopes || []).join(" ");
-    const what = [/calendar/.test(scopes) && "Calendar", /gmail|mail\.google/.test(scopes) && "Gmail"].filter(Boolean).join(", ") || "Connected";
-    return wireSignOut(connState("google", connOk(what), "signout"), "google", platform.google.logout, paintGoogle);
-  }
-  const b = connState("google", connOff("Not signed in"), "signin");
-  if (b) b.onclick = async () => {
-    setErr();
-    connState("google", connWait("Waiting for browser"));
-    try { await platform.google.login(); } catch (e) {
-      if (e.code !== "not_configured") setErr(e.detail || e.message);
-      return paintGoogle();
-    }
-    waitFor("google", async () => !!(await platform.google.status())?.connected, paintGoogle);
-  };
-}
-
-// No Google client on this computer: the steps to make one, then the downloaded JSON is handed
-// to the server, which checks and keeps it. The row then offers Sign in.
-function googleSetup() {
-  const dlg = $("#gsetup"), file = $("#gs-file"), err = $("#gs-err"), choose = $("#gs-choose");
-  err.textContent = "";
-  choose.disabled = false;
-  file.value = "";
-  $("#gs-cancel").onclick = () => dlg.close();
-  choose.onclick = () => file.click();
-  file.onchange = async () => {
-    const f = file.files[0];
-    if (!f) return;
-    err.textContent = "";
-    choose.disabled = true;
-    try {
-      await platform.google.setClient(await f.text());
-      dlg.close();
-      if (settingsOpen()) paintGoogle();
-    } catch (e) {
-      err.textContent = e.detail || e.message;
-    }
-    choose.disabled = false;
-    file.value = "";
-  };
-  dlg.showModal();
 }
 
 // GitHub: signed in through Benchcraft (a device code typed on github.com), or through `gh`.
