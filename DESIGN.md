@@ -53,8 +53,8 @@ in a component; add a token if one is missing.
 | `--border` | `#e2e0da` | default separator |
 | `--border-strong` | `#cfcbc1` | inputs, emphasised separators |
 | `--fg` | `#021c45` | primary text, navy |
-| `--fg-2` | `#4b5d78` | secondary text |
-| `--fg-3` | `#6f8098` | tertiary text, labels, placeholders |
+| `--fg-2` | `#3f526f` | secondary text |
+| `--fg-3` | `#4b5f7d` | tertiary text, labels, placeholders |
 | `--accent` | `#021c45` | primary buttons, focus ring, selection, current place |
 | `--ai` | `#1a56b8` | model-written content, cobalt |
 | `--third` | `#2f86c8` | a second opinion from a person, sky |
