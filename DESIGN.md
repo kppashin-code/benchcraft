@@ -120,6 +120,9 @@ buttons. Do not decorate headings with them.
   run they left; other first runs fold to "N other lines". Following either makes it the column.
   Clicking a row opens the entry. Under the column, two counts: Claims opens the Claims page, Open
   questions lists them in place. No zoom, no tabs.
+- **Bench** (`bench.js`, `.bn-*`). One list in a bordered box, out and low first. Each row is the
+  name (with Low or Out under it), a thin bar and the amount left, and where it is kept. Copy
+  reorder list and Add sit beside the heading. A row opens the reagent's own page.
 - **Capture.** Recording starts from anywhere (the top-bar mic, `R`, ⌘⇧R); the Capture page also
   has a one-line box for typed requests. It lists what was said or typed and what it did, each with
   Undo where the change can be undone. It can add, edit, move and delete to-dos, start, open and
