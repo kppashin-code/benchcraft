@@ -16,7 +16,7 @@ let VALS = {};
 let SPEED_FROM = "rpm";
 let TIMER = null, SEQ = 0;
 
-// Yours: your own calculations, kept in this app's storage as { id, name, formula, unit }.
+// Custom: your own calculations, kept in this app's storage as { id, name, formula, unit }.
 // CALC.mine is the one picked; CALC.form is the New or Edit form while it is open.
 const MINE_KEY = "bc.calcs";
 let MINE = [];
@@ -93,7 +93,7 @@ function vals(kind) {
 }
 
 function drawCalc() {
-  if (CALC.kind === "yours") return drawYours();
+  if (CALC.kind === "custom") return drawCustom();
   const kind = calcKind();
   const v = vals(kind);
   const unitCell = (unit) => {
@@ -135,7 +135,7 @@ function drawCalc() {
 
 // The frame every tab shares: the heading, the switch, the fields and the answer.
 function shell(left, wide = false) {
-  const tabs = [...Object.entries(CALC_FORMS).map(([k, f]) => [k, f.label]), ["more", "More"], ["yours", "Yours"]];
+  const tabs = [...Object.entries(CALC_FORMS).map(([k, f]) => [k, f.label]), ["more", "More"], ["custom", "Custom"]];
   $("#modal-body").innerHTML = `<div class="bn calc">
     <div class="bn-head"><h2>Calculator</h2></div>
     <div class="chips lab-tabs">${tabs.map(([k, label]) =>
@@ -155,9 +155,9 @@ function shell(left, wide = false) {
   return body;
 }
 
-// ---------- Yours ----------
+// ---------- Custom ----------
 
-function drawYours() {
+function drawCustom() {
   const c = mine();
   if (!c && !CALC.form) CALC.form = { name: "", formula: "", unit: "" };
   if (CALC.form) return drawForm();
