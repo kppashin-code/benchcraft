@@ -64,6 +64,8 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "Benchcraft ${{ github.ref_name }}"
           releaseBody: "Download the installer for your computer below."
-          releaseDraft: true
+          # Published, not a draft: a draft release is invisible to everyone else,
+          # so the download links on the site and in the README would 404.
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

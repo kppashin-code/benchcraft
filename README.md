@@ -7,8 +7,8 @@
 [kppashin-code.github.io/benchcraft](https://kppashin-code.github.io/benchcraft/)
 
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
-[![Platform: macOS 11+](https://img.shields.io/badge/platform-macOS%2011%2B-lightgrey.svg)](#platforms)
-[![Release: v0.1.0 draft](https://img.shields.io/badge/release-v0.1.0%20draft-orange.svg)](https://github.com/kppashin-code/benchcraft/releases)
+[![Platforms: macOS, Windows, Linux](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-lightgrey.svg)](#platforms)
+[![Download: v0.1.0](https://img.shields.io/badge/download-v0.1.0-blue.svg)](https://github.com/kppashin-code/benchcraft/releases/latest)
 
 </div>
 
@@ -76,18 +76,37 @@ Also in the app:
 
 | | Now | Later |
 |---|---|---|
-| macOS 11 or newer (Apple silicon and Intel) | Yes, built from this repository | A signed download |
-| Windows | No | Planned: we want Benchcraft to work there too |
-| Linux | No | Planned |
+| macOS 11 or newer (Apple silicon and Intel) | Installer below | A signed, notarised download |
+| Windows 10 and 11 (64-bit) | Installer below | A signed download |
+| Linux (x86-64) | AppImage, .deb and .rpm below | ARM builds |
 
-### Installation
+### Download
 
-Downloads will be on the [Releases page](https://github.com/kppashin-code/benchcraft/releases).
-There is no App Store version. The first release (v0.1.0) is still a draft, so for now build the
-app on your Mac with the steps below.
+Pick your computer. These are the v0.1.0 installers, built from this repository by
+[the release workflow](.github/workflows/release.yml); every file is also on the
+[releases page](https://github.com/kppashin-code/benchcraft/releases/latest).
 
-These steps work on any Mac, from a fresh machine. Run them in Terminal from the repository
-folder. Each one is safe to run again.
+| Platform | Download |
+|---|---|
+| macOS, Apple silicon | [Benchcraft_0.1.0_aarch64.dmg](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_aarch64.dmg) |
+| macOS, Intel | [Benchcraft_0.1.0_x64.dmg](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_x64.dmg) |
+| Windows, installer | [Benchcraft_0.1.0_x64-setup.exe](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_x64-setup.exe) |
+| Windows, MSI | [Benchcraft_0.1.0_x64_en-US.msi](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_x64_en-US.msi) |
+| Linux, most distributions | [Benchcraft_0.1.0_amd64.AppImage](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_amd64.AppImage) |
+| Linux, Debian and Ubuntu | [Benchcraft_0.1.0_amd64.deb](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_amd64.deb) |
+| Linux, Fedora and RHEL | [Benchcraft-0.1.0-1.x86_64.rpm](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft-0.1.0-1.x86_64.rpm) |
+
+There is no App Store version. The builds are not code-signed yet, so the operating system asks
+the first time you open Benchcraft:
+
+- **macOS:** drag Benchcraft to Applications, then right-click it there and choose **Open**.
+  Opening it by double-click the first time gives an "unidentified developer" refusal instead.
+- **Windows:** SmartScreen shows a blue panel; choose **More info**, then **Run anyway**.
+
+### Build it yourself
+
+You do not need this if you downloaded an installer above. These steps work on any Mac, from a
+fresh machine. Run them in Terminal from the repository folder. Each one is safe to run again.
 
 1. **Tools.** Apple's command line tools, Homebrew, Python 3.11 or newer, Node and Rust:
 
