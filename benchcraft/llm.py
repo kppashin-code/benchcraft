@@ -324,15 +324,17 @@ Where the researcher and the AI challenge disagreed and the researcher held \
 their position, present the researcher's position as the position, and note the \
 alternative as an open question, not as a correction.
 
-Write in the researcher's own voice, first person, plain prose. UK spelling. \
-Use these headings exactly:
+Write in the third person or impersonally, never as "I" or "we": "The assay was \
+run at 48 h", "The researcher reads this as...". You are not the researcher and \
+did not do the work. Plain prose, UK spelling. Use "- " bullets for lists, one \
+item a line, with no blank lines between them. Use these headings exactly:
 
-**What I did**
-**What I found**
-**How I read it** (include the stated confidence, in words)
-**Alternatives I considered**
-**What I'm doing next, and why**
-**Where I'd like your input**
+**What was done**
+**What was found**
+**How it is read** (include the stated confidence, in words)
+**Alternatives considered**
+**What is next, and why**
+**Where input is wanted**
 
 No preamble, no sign-off. Start at the first heading."""
 

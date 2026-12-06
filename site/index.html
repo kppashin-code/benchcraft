@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchcraft</title>
+<meta name="description" content="A lab notebook that runs on your computer and keeps every decision traceable.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
+<style>
+/* Tokens copied from web/benchcraft.css */
+:root {
+  --bg: #e9e5dc; --surface: #ffffff; --surface-hover: #e3dfd5;
+  --border-strong: #cfcbc1; --fg: #021c45; --fg-2: #3f526f; --fg-3: #4b5f7d; --fg-inv: #f6f4ef;
+  --accent: #021c45; --accent-line: #c3ccdb;
+  --font: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r-sm: 6px; --ease: cubic-bezier(.2, 0, 0, 1); --t-fast: 120ms;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #09111d; --surface: #17263d; --surface-hover: #1b2c45;
+    --border-strong: #2f4767; --fg: #e7edf3; --fg-2: #a9b9ca; --fg-3: #8d9eb2; --fg-inv: #0b1626;
+    --accent: #dbe5f2; --accent-line: #2a4160;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.wrap { max-width: 680px; margin: 0 auto; padding: 32px 24px 40px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.wordmark { display: inline-flex; align-items: center; gap: 8px; color: var(--fg); text-decoration: none; font-size: 17px; font-weight: 600; }
+.wordmark img { display: block; width: 24px; height: 24px; }
+.wordmark .mark-dark { display: none; }
+@media (prefers-color-scheme: dark) { .wordmark .mark-light { display: none; } .wordmark .mark-dark { display: block; } }
+.source { font-size: 14px; font-weight: 500; text-decoration: none; }
+.source:hover { text-decoration: underline; text-underline-offset: 3px; }
+.hero { text-align: center; padding: 72px 0 40px; }
+.hero h1 { margin: 0 auto; max-width: 520px; font-size: 26px; line-height: 1.35; font-weight: 500; letter-spacing: -.005em; }
+.downloads { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 28px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px;
+  border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--fg);
+  font: 500 14px/1 var(--font); text-decoration: none;
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+.btn:hover { background: var(--surface-hover); }
+.btn.primary { background: var(--fg); border-color: var(--fg); color: var(--fg-inv); }
+.btn.primary:hover { background: color-mix(in srgb, var(--fg) 86%, var(--surface)); border-color: color-mix(in srgb, var(--fg) 86%, var(--surface)); }
+.free { margin-top: 12px; font-size: 13px; color: var(--fg-3); }
+.reasons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 24px; }
+.reasons section { border-top: 1px solid var(--accent-line); padding-top: 12px; }
+.reasons h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.reasons p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--fg-2); }
+footer { display: flex; justify-content: space-between; gap: 16px; margin-top: 48px; padding-top: 12px; border-top: 1px solid var(--accent-line); font-size: 13px; color: var(--fg-3); }
+footer a { text-decoration: none; }
+footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 640px) {
+  .wrap { padding: 24px 20px 32px; }
+  .hero { padding: 56px 0 32px; }
+  .hero h1 { font-size: 22px; }
+  .reasons { grid-template-columns: 1fr; gap: 20px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="wordmark" href="./" aria-label="Benchcraft">
+      <img class="mark-light" src="logo-mark-clear.png" alt=""><img class="mark-dark" src="logo-mark.png" alt=""><span>Benchcraft</span>
+    </a>
+    <a class="source" href="https://github.com/kppashin-code/benchcraft">Source on GitHub</a>
+  </header>
+
+  <main>
+    <div class="hero">
+      <h1>A lab notebook that runs on your computer and keeps every decision traceable.</h1>
+      <div class="downloads">
+        <a class="btn primary" data-os="mac" href="https://github.com/kppashin-code/benchcraft/releases/latest">macOS</a>
+        <a class="btn" data-os="windows" href="https://github.com/kppashin-code/benchcraft/releases/latest">Windows</a>
+        <a class="btn" data-os="linux" href="https://github.com/kppashin-code/benchcraft/releases/latest">Linux</a>
+      </div>
+      <div class="free">Free and open source</div>
+    </div>
+
+    <div class="reasons">
+      <section>
+        <h2>Local notebook</h2>
+        <p>Entries, protocols and results stay on your computer. Nothing goes to a model unless you ask.</p>
+      </section>
+      <section>
+        <h2>Your own AI key</h2>
+        <p>Agentic assistance runs on your own Claude or ChatGPT plan or key, so you hold the bill and the data.</p>
+      </section>
+      <section>
+        <h2>Traceable decisions</h2>
+        <p>Each result links back to the protocol, the materials and the reasoning behind it.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <span>The Pashin Collective</span>
+    <a href="https://github.com/kppashin-code/benchcraft/blob/main/LICENSE">MIT licence</a>
+  </footer>
+</div>
+<script>
+(function () {
+  var p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || "").toLowerCase();
+  var ua = (navigator.userAgent || "").toLowerCase();
+  var os = /mac|iphone|ipad/.test(p) ? "mac" : /win/.test(p) ? "windows" : /linux|x11/.test(p) && !/android/.test(ua) ? "linux" : "mac";
+  document.querySelectorAll(".downloads .btn").forEach(function (b) {
+    b.classList.toggle("primary", b.dataset.os === os);
+  });
+})();
+</script>
+</body>
+</html>

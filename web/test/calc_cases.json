@@ -14,7 +14,7 @@
    "formula": "C1 V1 = C2 V2",
    "answer": "5 mL of stock, made up to 50 mL",
    "steps": [
-    "V1 = C2 V2 / C1 = (100 mM x 50 mL) / 1 M",
+    "V1 = C2 V2 / C1 = (100 mM × 50 mL) / 1 M",
     "take 5 mL of stock",
     "add 45 mL of diluent to reach 50 mL"
    ],
@@ -36,7 +36,7 @@
    "formula": "C1 V1 = C2 V2",
    "answer": "10 mL of stock as it is; no dilution needed",
    "steps": [
-    "V1 = C2 V2 / C1 = (1000 mM x 10 mL) / 1 M",
+    "V1 = C2 V2 / C1 = (1000 mM × 10 mL) / 1 M",
     "the stock is already at the target concentration",
     "take 10 mL of stock and add no diluent"
    ],
@@ -58,7 +58,7 @@
    "formula": "C1 V1 = C2 V2",
    "answer": "1 mL of stock, made up to 3 mL",
    "steps": [
-    "V1 = C2 V2 / C1 = (1 mM x 3 mL) / 3 mM",
+    "V1 = C2 V2 / C1 = (1 mM × 3 mL) / 3 mM",
     "take 1 mL of stock",
     "add 2 mL of diluent to reach 3 mL"
    ],
@@ -80,7 +80,7 @@
    "formula": "C1 V1 = C2 V2",
    "answer": "0.000001 pL of stock, made up to 1 uL",
    "steps": [
-    "V1 = C2 V2 / C1 = (1 pM x 1 uL) / 1 M",
+    "V1 = C2 V2 / C1 = (1 pM × 1 uL) / 1 M",
     "take 0.000001 pL of stock",
     "add 1 uL of diluent to reach 1 uL"
    ],
@@ -102,7 +102,7 @@
    "formula": "C1 V1 = C2 V2",
    "answer": "1 pL of stock, made up to 1 uL",
    "steps": [
-    "V1 = C2 V2 / C1 = (1 pM x 1 uL) / 1 uM",
+    "V1 = C2 V2 / C1 = (1 pM × 1 uL) / 1 uM",
     "take 1 pL of stock",
     "add 1 uL of diluent to reach 1 uL"
    ],
@@ -124,7 +124,7 @@
    "formula": "C1 V1 = C2 V2",
    "answer": "250 nL of stock, made up to 1000 uL",
    "steps": [
-    "V1 = C2 V2 / C1 = (2.5 uM x 1000 uL) / 10 mM",
+    "V1 = C2 V2 / C1 = (2.5 uM × 1000 uL) / 10 mM",
     "take 250 nL of stock",
     "add 999.75 uL of diluent to reach 1000 uL"
    ],
@@ -216,10 +216,10 @@
    "v_unit": "mL"
   },
   "expect": {
-   "formula": "mass = MW x M x V",
+   "formula": "mass = MW × M × V",
    "answer": "1.471 g",
    "steps": [
-    "mass = 294.19 g/mol x 100 mM x 50 mL",
+    "mass = 294.19 g/mol × 100 mM × 50 mL",
     "= 1.47095 g",
     "= 1.471 g"
    ]
@@ -236,10 +236,10 @@
    "v_unit": "mL"
   },
   "expect": {
-   "formula": "mass = MW x M x V",
+   "formula": "mass = MW × M × V",
    "answer": "292.2 mg",
    "steps": [
-    "mass = 58.44 g/mol x 100 mM x 50 mL",
+    "mass = 58.44 g/mol × 100 mM × 50 mL",
     "= 0.2922 g",
     "= 292.2 mg"
    ]
@@ -256,10 +256,10 @@
    "v_unit": "uL"
   },
   "expect": {
-   "formula": "mass = MW x M x V",
+   "formula": "mass = MW × M × V",
    "answer": "0.0001 pg",
    "steps": [
-    "mass = 100 g/mol x 1 pM x 1 uL",
+    "mass = 100 g/mol × 1 pM × 1 uL",
     "= 1e-16 g",
     "= 0.0001 pg"
    ]
@@ -276,10 +276,10 @@
    "v_unit": "nL"
   },
   "expect": {
-   "formula": "mass = MW x M x V",
+   "formula": "mass = MW × M × V",
    "answer": "1e-9 pg",
    "steps": [
-    "mass = 1 g/mol x 1 pM x 1 nL",
+    "mass = 1 g/mol × 1 pM × 1 nL",
     "= 1e-21 g",
     "= 1e-9 pg"
    ]
@@ -296,10 +296,10 @@
    "v_unit": "L"
   },
   "expect": {
-   "formula": "mass = MW x M x V",
+   "formula": "mass = MW × M × V",
    "answer": "10 kg",
    "steps": [
-    "mass = 1000 g/mol x 5 M x 2 L",
+    "mass = 1000 g/mol × 5 M × 2 L",
     "= 10000 g",
     "= 10 kg"
    ]
@@ -345,7 +345,7 @@
    "formula": "w/v: 2% means 2 g per 100 mL",
    "answer": "1 g in 50 mL",
    "steps": [
-    "2 g per 100 mL x 50 mL / 100 = 1 g",
+    "2 g per 100 mL × 50 mL / 100 = 1 g",
     "= 1 g"
    ]
   }
@@ -363,7 +363,7 @@
    "formula": "v/v: 70% means 70 mL per 100 mL",
    "answer": "70 mL in 100 mL",
    "steps": [
-    "70 mL per 100 mL x 100 mL / 100 = 70 mL",
+    "70 mL per 100 mL × 100 mL / 100 = 70 mL",
     "= 70 mL"
    ]
   }
@@ -380,7 +380,7 @@
    "formula": "w/v: 0.001% means 0.001 g per 100 mL",
    "answer": "10 pg in 1 nL",
    "steps": [
-    "0.001 g per 100 mL x 0.000001 mL / 100 = 1e-11 g",
+    "0.001 g per 100 mL × 0.000001 mL / 100 = 1e-11 g",
     "= 10 pg"
    ]
   }
@@ -542,10 +542,10 @@
    "unit": "cm2"
   },
   "expect": {
-   "formula": "cells = density x amount",
+   "formula": "cells = density × amount",
    "answer": "480,000 cells",
    "steps": [
-    "50,000 per cm2 x 9.6 cm2",
+    "50,000 per cm2 × 9.6 cm2",
     "= 480,000 cells"
    ]
   }
@@ -559,10 +559,10 @@
    "unit": "mL"
   },
   "expect": {
-   "formula": "cells = density x amount",
+   "formula": "cells = density × amount",
    "answer": "0.3 cells",
    "steps": [
-    "0.1 per mL x 3 mL",
+    "0.1 per mL × 3 mL",
     "= 0.3 cells"
    ]
   }
@@ -576,10 +576,10 @@
    "unit": "well"
   },
   "expect": {
-   "formula": "cells = density x amount",
+   "formula": "cells = density × amount",
    "answer": "617,283 cells",
    "steps": [
-    "1,234,565 per well x 0.5 well",
+    "1,234,565 per well × 0.5 well",
     "= 617,283 cells"
    ]
   }
@@ -631,10 +631,10 @@
    "extra": 10
   },
   "expect": {
-   "formula": "uL per well = cells wanted / (cells per mL) x 1000",
+   "formula": "uL per well = cells wanted / (cells per mL) × 1000",
    "steps": [
-    "uL of suspension per well = cells wanted / cells per mL x 1000",
-    "= 10,000 / 1,000,000 x 1000 = 10 uL",
+    "uL of suspension per well = cells wanted / cells per mL × 1000",
+    "= 10,000 / 1,000,000 × 1000 = 10 uL",
     "top up each well with 90 uL of medium to reach 100 uL",
     "for 96 wells plus 10% spare (105.6 wells' worth), mix 1.056 mL of suspension with 9.504 mL of medium",
     "then put 100 uL of the mix in each well; the mix holds 100,000 cells per mL",
@@ -653,10 +653,10 @@
    "extra": 0
   },
   "expect": {
-   "formula": "uL per well = cells wanted / (cells per mL) x 1000",
+   "formula": "uL per well = cells wanted / (cells per mL) × 1000",
    "steps": [
-    "uL of suspension per well = cells wanted / cells per mL x 1000",
-    "= 5,000 / 200,000 x 1000 = 25 uL",
+    "uL of suspension per well = cells wanted / cells per mL × 1000",
+    "= 5,000 / 200,000 × 1000 = 25 uL",
     "for 6 wells: 150 uL of suspension",
     "cells needed in all: 30,000"
    ],
@@ -671,10 +671,10 @@
    "want": 10000
   },
   "expect": {
-   "formula": "uL per well = cells wanted / (cells per mL) x 1000",
+   "formula": "uL per well = cells wanted / (cells per mL) × 1000",
    "steps": [
-    "uL of suspension per well = cells wanted / cells per mL x 1000",
-    "= 10,000 / 1,000,000 x 1000 = 10 uL",
+    "uL of suspension per well = cells wanted / cells per mL × 1000",
+    "= 10,000 / 1,000,000 × 1000 = 10 uL",
     "for 1 well plus 10% spare (1.1 wells' worth): 11 uL of suspension",
     "cells needed in all: 11,000"
    ],
@@ -691,10 +691,10 @@
    "well_ul": 100
   },
   "expect": {
-   "formula": "uL per well = cells wanted / (cells per mL) x 1000",
+   "formula": "uL per well = cells wanted / (cells per mL) × 1000",
    "steps": [
-    "uL of suspension per well = cells wanted / cells per mL x 1000",
-    "= 1 / 1,000,000,000 x 1000 = 0.000001 uL",
+    "uL of suspension per well = cells wanted / cells per mL × 1000",
+    "= 1 / 1,000,000,000 × 1000 = 0.000001 uL",
     "top up each well with 100 uL of medium to reach 100 uL",
     "for 3 wells plus 10% spare (3.3 wells' worth), mix 3.3 pL of suspension with 330 uL of medium",
     "then put 100 uL of the mix in each well; the mix holds 10 cells per mL",
@@ -714,10 +714,10 @@
    "extra": 0
   },
   "expect": {
-   "formula": "uL per well = cells wanted / (cells per mL) x 1000",
+   "formula": "uL per well = cells wanted / (cells per mL) × 1000",
    "steps": [
-    "uL of suspension per well = cells wanted / cells per mL x 1000",
-    "= 10,000 / 100,000 x 1000 = 100 uL",
+    "uL of suspension per well = cells wanted / cells per mL × 1000",
+    "= 10,000 / 100,000 × 1000 = 100 uL",
     "top up each well with 0 uL of medium to reach 100 uL",
     "for 2 wells, mix 200 uL of suspension with 0 uL of medium",
     "then put 100 uL of the mix in each well; the mix holds 100,000 cells per mL",
@@ -759,11 +759,11 @@
    "dead": 50
   },
   "expect": {
-   "formula": "cells per mL = mean per large square x dilution x 10,000",
+   "formula": "cells per mL = mean per large square × dilution × 10,000",
    "answer": "1,000,000 cells per mL",
    "steps": [
     "200 cells / 4 squares = 50 per square",
-    "x 2 dilution x 10,000 = 1,000,000 cells per mL",
+    "× 2 dilution × 10,000 = 1,000,000 cells per mL",
     "viability: 200 live of 250 = 80%"
    ],
    "value": 1000000,
@@ -777,11 +777,11 @@
    "cells": 120
   },
   "expect": {
-   "formula": "cells per mL = mean per large square x dilution x 10,000",
+   "formula": "cells per mL = mean per large square × dilution × 10,000",
    "answer": "300,000 cells per mL",
    "steps": [
     "120 cells / 4 squares = 30 per square",
-    "x 1 dilution x 10,000 = 300,000 cells per mL"
+    "× 1 dilution × 10,000 = 300,000 cells per mL"
    ],
    "value": 300000
   }
@@ -796,11 +796,11 @@
    "dead": 3
   },
   "expect": {
-   "formula": "cells per mL = mean per large square x dilution x 10,000",
+   "formula": "cells per mL = mean per large square × dilution × 10,000",
    "answer": "411,111 cells per mL",
    "steps": [
     "37 cells / 9 squares = 4.1111 per square",
-    "x 10 dilution x 10,000 = 411,111 cells per mL",
+    "× 10 dilution × 10,000 = 411,111 cells per mL",
     "viability: 37 live of 40 = 92.5%"
    ],
    "value": 411111.11111111107,
@@ -826,11 +826,11 @@
    "radius_mm": 95
   },
   "expect": {
-   "formula": "RCF = 1.118e-5 x r(cm) x rpm^2",
-   "answer": "956 x g",
+   "formula": "RCF = 1.118e-5 × r(cm) × rpm²",
+   "answer": "956 × g",
    "steps": [
     "r = 95 mm = 9.5 cm",
-    "RCF = 1.118e-5 x 9.5 x 3000^2 = 956 x g"
+    "RCF = 1.118e-5 × 9.5 × 3000² = 956 × g"
    ]
   }
  },
@@ -842,11 +842,11 @@
    "radius_mm": 95
   },
   "expect": {
-   "formula": "RCF = 1.118e-5 x r(cm) x rpm^2",
-   "answer": "0.00010621 x g",
+   "formula": "RCF = 1.118e-5 × r(cm) × rpm²",
+   "answer": "0.00010621 × g",
    "steps": [
     "r = 95 mm = 9.5 cm",
-    "RCF = 1.118e-5 x 9.5 x 1^2 = 0.00010621 x g"
+    "RCF = 1.118e-5 × 9.5 × 1² = 0.00010621 × g"
    ]
   }
  },
@@ -880,11 +880,11 @@
    "radius_mm": 95
   },
   "expect": {
-   "formula": "rpm = sqrt(RCF / (1.118e-5 x r(cm)))",
+   "formula": "rpm = sqrt(RCF / (1.118e-5 × r(cm)))",
    "answer": "1,681 rpm",
    "steps": [
     "r = 95 mm = 9.5 cm",
-    "rpm = sqrt(300 / (1.118e-5 x 9.5)) = 1,681 rpm"
+    "rpm = sqrt(300 / (1.118e-5 × 9.5)) = 1,681 rpm"
    ]
   }
  },
@@ -896,11 +896,11 @@
    "radius_mm": 84
   },
   "expect": {
-   "formula": "rpm = sqrt(RCF / (1.118e-5 x r(cm)))",
+   "formula": "rpm = sqrt(RCF / (1.118e-5 × r(cm)))",
    "answer": "13,053 rpm",
    "steps": [
     "r = 84 mm = 8.4 cm",
-    "rpm = sqrt(16000 / (1.118e-5 x 8.4)) = 13,053 rpm"
+    "rpm = sqrt(16000 / (1.118e-5 × 8.4)) = 13,053 rpm"
    ]
   }
  },
@@ -912,7 +912,7 @@
    "radius_mm": 95
   },
   "expect": {
-   "error": "The force (x g) must be a number."
+   "error": "The force (× g) must be a number."
   }
  },
  {
@@ -922,5 +922,859 @@
   "expect": {
    "error": "No calculation called 'nope'."
   }
+ },
+ {
+  "name": "Monomer to initiator (Polymer synthesis)",
+  "kind": "monomer_to_initiator",
+  "args": {
+   "mn": 20000,
+   "monomer_mw": 100.12,
+   "end_mw": 195.05,
+   "conversion": "0.90"
+  },
+  "expect": {
+   "formula": "[M]0/[I]0 = (Mn − M_end) / (M_monomer × p)",
+   "answer": "[M]0 : [I]0 = 220 : 1",
+   "steps": [
+    "(20000 − 195.05) / (100.12 × 0.9)",
+    "= 19805 / 90.108",
+    "= 219.791"
+   ]
+  }
+ },
+ {
+  "name": "Target DP (Polymer synthesis)",
+  "kind": "target_dp",
+  "args": {
+   "ratio": 200,
+   "conversion": "0.90"
+  },
+  "expect": {
+   "formula": "DPn = [M]0/[I]0 × p",
+   "answer": "DPn = 180",
+   "steps": [
+    "200 × 0.9 = 180"
+   ]
+  }
+ },
+ {
+  "name": "Theoretical Mn (Polymer synthesis)",
+  "kind": "theoretical_mn",
+  "args": {
+   "dp": 200,
+   "monomer_mw": 100.12,
+   "end_mw": 195.05
+  },
+  "expect": {
+   "formula": "Mn = DPn × M_monomer + M_end",
+   "answer": "Mn = 20,219 g/mol",
+   "steps": [
+    "200 × 100.12 + 195.05",
+    "= 20219 g/mol"
+   ]
+  }
+ },
+ {
+  "name": "Initiator mass (Polymer synthesis)",
+  "kind": "initiator_mass",
+  "args": {
+   "monomer_g": 10,
+   "monomer_mw": 100.12,
+   "ratio": 200,
+   "initiator_mw": 195.05
+  },
+  "expect": {
+   "formula": "m_I = m_M / M_M / ([M]0/[I]0) × M_I",
+   "answer": "97.4081 mg of initiator",
+   "steps": [
+    "n_M = 10 g / 100.12 g/mol = 0.09988 mol",
+    "n_I = 0.09988 mol / 200 = 0.0004994 mol",
+    "m_I = 0.0004994 mol × 195.05 g/mol = 97.4081 mg"
+   ]
+  }
+ },
+ {
+  "name": "Step growth DP (Polymer synthesis)",
+  "kind": "carothers_dp",
+  "args": {
+   "conversion": 0.99,
+   "r": 1
+  },
+  "expect": {
+   "formula": "Xn = (1 + r) / (1 + r − 2rp)",
+   "answer": "Xn = 100",
+   "steps": [
+    "(1 + 1) / (1 + 1 − 2 × 1 × 0.99)",
+    "= 100"
+   ]
+  }
+ },
+ {
+  "name": "Solids content (Polymer synthesis)",
+  "kind": "wt_solids",
+  "args": {
+   "solids_g": 5,
+   "solvent_g": 20
+  },
+  "expect": {
+   "formula": "wt% = 100 × m_solids / (m_solids + m_solvent)",
+   "answer": "20 wt% solids",
+   "steps": [
+    "100 × 5 g / (5 + 20) g",
+    "= 20 wt%"
+   ]
+  }
+ },
+ {
+  "name": "Solvent for solids (Polymer synthesis)",
+  "kind": "solvent_for_solids",
+  "args": {
+   "solids_g": 5,
+   "wt_percent": 20
+  },
+  "expect": {
+   "formula": "m_solvent = m_solids × (100 / wt% − 1)",
+   "answer": "20 g of solvent",
+   "steps": [
+    "5 g × (100 / 20 − 1)",
+    "= 20 g"
+   ]
+  }
+ },
+ {
+  "name": "Crosslinker amount (Polymer synthesis)",
+  "kind": "crosslinker_mol",
+  "args": {
+   "monomer_mol": 0.1,
+   "mol_percent": 2
+  },
+  "expect": {
+   "formula": "n_XL = n_M × x / (100 − x)",
+   "answer": "0.002041 mol of crosslinker",
+   "steps": [
+    "0.1 mol × 2 / (100 − 2)",
+    "= 0.002041 mol"
+   ]
+  }
+ },
+ {
+  "name": "Crosslinker mol% (Polymer synthesis)",
+  "kind": "crosslinker_mol_percent",
+  "args": {
+   "crosslinker_mol": 0.002,
+   "monomer_mol": 0.098
+  },
+  "expect": {
+   "formula": "mol% = 100 × n_XL / (n_XL + n_M)",
+   "answer": "2 mol% crosslinker",
+   "steps": [
+    "100 × 0.002 / (0.002 + 0.098)",
+    "= 2 mol%"
+   ]
+  }
+ },
+ {
+  "name": "Dispersity (Polymer synthesis)",
+  "kind": "dispersity",
+  "args": {
+   "mw": 24000,
+   "mn": 20000
+  },
+  "expect": {
+   "formula": "Đ = Mw / Mn",
+   "answer": "Đ = 1.2",
+   "steps": [
+    "24000 / 20000 = 1.2"
+   ]
+  }
+ },
+ {
+  "name": "Doubling time (Cell culture)",
+  "kind": "doubling_time",
+  "args": {
+   "n0": 100000,
+   "n": 800000,
+   "hours": 72
+  },
+  "expect": {
+   "formula": "Td = t × ln 2 / ln(N / N0)",
+   "answer": "24 h per doubling",
+   "steps": [
+    "ln(800000 / 100000) = 2.0794",
+    "72 h × 0.6931 / 2.0794 = 24 h"
+   ]
+  }
+ },
+ {
+  "name": "Population doublings (Cell culture)",
+  "kind": "population_doublings",
+  "args": {
+   "n0": 1000000,
+   "n": 16000000
+  },
+  "expect": {
+   "formula": "PD = log2(N / N0)",
+   "answer": "4 population doublings",
+   "steps": [
+    "log2(16000000 / 1000000) = 4"
+   ]
+  }
+ },
+ {
+  "name": "Viability (Cell culture)",
+  "kind": "viability",
+  "args": {
+   "live": 180,
+   "dead": 20
+  },
+  "expect": {
+   "formula": "viability = 100 × live / (live + dead)",
+   "answer": "90% viable",
+   "steps": [
+    "100 × 180 / (180 + 20) = 90%"
+   ]
+  }
+ },
+ {
+  "name": "DNA to pmol (Molecular biology)",
+  "kind": "dsdna_pmol",
+  "args": {
+   "ng": 1000,
+   "bp": 3000
+  },
+  "expect": {
+   "formula": "pmol = ng × 1000 / (bp × 617.96 + 36.04)",
+   "answer": "0.5394 pmol",
+   "steps": [
+    "MW = 3000 × 617.96 + 36.04 = 1853920 g/mol",
+    "1000 ng × 1000 / 1853920 = 0.5394 pmol"
+   ]
+  }
+ },
+ {
+  "name": "Ligation insert (Molecular biology)",
+  "kind": "ligation_insert",
+  "args": {
+   "vector_ng": 50,
+   "vector_bp": 3000,
+   "insert_bp": 1000,
+   "ratio": 3
+  },
+  "expect": {
+   "formula": "insert ng = vector ng × insert bp / vector bp × ratio",
+   "answer": "50 ng of insert",
+   "steps": [
+    "50 × 1000 / 3000 × 3 = 50 ng"
+   ]
+  }
+ },
+ {
+  "name": "A260 concentration (Molecular biology)",
+  "kind": "a260",
+  "args": {
+   "type": "dsDNA",
+   "a260": 0.5,
+   "dilution": 10
+  },
+  "expect": {
+   "formula": "dsDNA: ug/mL = A260 × 50 × dilution",
+   "answer": "250 ug/mL",
+   "steps": [
+    "0.5 × 50 × 10 = 250 ug/mL"
+   ]
+  }
+ },
+ {
+  "name": "DNA copies (Molecular biology)",
+  "kind": "dsdna_copies",
+  "args": {
+   "ng": 1,
+   "bp": 3000
+  },
+  "expect": {
+   "formula": "copies = ng × 1e-9 × N_A / (bp × 617.96 + 36.04)",
+   "answer": "324,833,522 copies",
+   "steps": [
+    "MW = 3000 × 617.96 + 36.04 = 1853920 g/mol",
+    "1 ng × 1e-9 × 6.02214e23 / 1853920 = 324,833,522 copies"
+   ]
+  }
+ },
+ {
+  "name": "Primer Tm (Molecular biology)",
+  "kind": "wallace_tm",
+  "args": {
+   "sequence": "ATGCATGCATGC"
+  },
+  "expect": {
+   "formula": "Tm = 2(A + T) + 4(G + C)",
+   "answer": "36 °C",
+   "steps": [
+    "6 A or T, 6 G or C",
+    "2 × 6 + 4 × 6 = 36 °C"
+   ]
+  }
+ },
+ {
+  "name": "Archimedes density (Materials)",
+  "kind": "archimedes_density",
+  "args": {
+   "mass_air": 10,
+   "mass_fluid": 8,
+   "fluid_density": 0.9982
+  },
+  "expect": {
+   "formula": "ρ = m_air × ρ_fluid / (m_air − m_fluid)",
+   "answer": "4.991 g/cm3",
+   "steps": [
+    "10 × 0.9982 / (10 − 8) = 4.991 g/cm3"
+   ]
+  }
+ },
+ {
+  "name": "Porosity (Materials)",
+  "kind": "porosity",
+  "args": {
+   "bulk": 2.85,
+   "theoretical": 3
+  },
+  "expect": {
+   "formula": "porosity = 100 × (1 − ρ_bulk / ρ_theoretical)",
+   "answer": "5% porosity",
+   "steps": [
+    "100 × (1 − 2.85 / 3) = 5%"
+   ]
+  }
+ },
+ {
+  "name": "Young's modulus (Materials)",
+  "kind": "youngs_modulus",
+  "args": {
+   "force_n": 1000,
+   "area_mm2": 10,
+   "extension_mm": 0.5,
+   "gauge_mm": 50
+  },
+  "expect": {
+   "formula": "E = (F / A) / (ΔL / L0)",
+   "answer": "10000 MPa",
+   "steps": [
+    "stress = 1000 N / 10 mm2 = 100 MPa",
+    "strain = 0.5 / 50 = 0.01",
+    "E = 100 / 0.01 = 10000 MPa"
+   ]
+  }
+ },
+ {
+  "name": "Rule of mixtures (Materials)",
+  "kind": "rule_of_mixtures",
+  "args": {
+   "vf": 0.6,
+   "fibre": 230,
+   "matrix": 3.5
+  },
+  "expect": {
+   "formula": "E_c = Vf × E_f + (1 − Vf) × E_m",
+   "answer": "E_c = 139.4",
+   "steps": [
+    "0.6 × 230 + 0.4 × 3.5 = 139.4"
+   ]
+  }
+ },
+ {
+  "name": "wt% to mol% (Materials)",
+  "kind": "wt_to_mol_percent",
+  "args": {
+   "wt_a": 50,
+   "mw_a": 100,
+   "mw_b": 200
+  },
+  "expect": {
+   "formula": "mol% A = (w_A / M_A) / (w_A / M_A + w_B / M_B) × 100",
+   "answer": "66.6667 mol% A",
+   "steps": [
+    "n_A = 50 / 100 = 0.5",
+    "n_B = 50 / 200 = 0.25",
+    "100 × 0.5 / (0.5 + 0.25) = 66.6667 mol%"
+   ]
+  }
+ },
+ {
+  "name": "monomer to initiator: 20100, 100, 100, 0.8 gives 250",
+  "kind": "monomer_to_initiator",
+  "args": {
+   "mn": 20100,
+   "monomer_mw": 100,
+   "end_mw": 100,
+   "conversion": 0.8
+  },
+  "expect": {
+   "formula": "[M]0/[I]0 = (Mn − M_end) / (M_monomer × p)",
+   "answer": "[M]0 : [I]0 = 250 : 1",
+   "steps": [
+    "(20100 − 100) / (100 × 0.8)",
+    "= 20000 / 80",
+    "= 250"
+   ]
+  }
+ },
+ {
+  "name": "monomer to initiator: Mn below end group",
+  "kind": "monomer_to_initiator",
+  "args": {
+   "mn": 100,
+   "monomer_mw": 100,
+   "end_mw": 200
+  },
+  "expect": {
+   "error": "The target Mn must be larger than the end group molar mass."
+  }
+ },
+ {
+  "name": "target DP: conversion above 1",
+  "kind": "target_dp",
+  "args": {
+   "ratio": 100,
+   "conversion": 1.2
+  },
+  "expect": {
+   "error": "The conversion (0 to 1) must be at most 1."
+  }
+ },
+ {
+  "name": "Carothers at full conversion, r = 1",
+  "kind": "carothers_dp",
+  "args": {
+   "conversion": 1
+  },
+  "expect": {
+   "error": "At full conversion with r = 1 the chain length has no limit."
+  }
+ },
+ {
+  "name": "Carothers r = 0.98 at full conversion gives 99",
+  "kind": "carothers_dp",
+  "args": {
+   "conversion": 1,
+   "r": 0.98
+  },
+  "expect": {
+   "formula": "Xn = (1 + r) / (1 + r − 2rp)",
+   "answer": "Xn = 99",
+   "steps": [
+    "(1 + 0.98) / (1 + 0.98 − 2 × 0.98 × 1)",
+    "= 99"
+   ]
+  }
+ },
+ {
+  "name": "initiator mass, small",
+  "kind": "initiator_mass",
+  "args": {
+   "monomer_g": 10,
+   "monomer_mw": 100.12,
+   "ratio": 100,
+   "initiator_mw": 164.21
+  },
+  "expect": {
+   "formula": "m_I = m_M / M_M / ([M]0/[I]0) × M_I",
+   "answer": "164.0132 mg of initiator",
+   "steps": [
+    "n_M = 10 g / 100.12 g/mol = 0.09988 mol",
+    "n_I = 0.09988 mol / 100 = 0.0009988 mol",
+    "m_I = 0.0009988 mol × 164.21 g/mol = 164.0132 mg"
+   ]
+  }
+ },
+ {
+  "name": "solvent at 100 wt% is none",
+  "kind": "solvent_for_solids",
+  "args": {
+   "solids_g": 5,
+   "wt_percent": 100
+  },
+  "expect": {
+   "formula": "m_solvent = m_solids × (100 / wt% − 1)",
+   "answer": "0 g of solvent",
+   "steps": [
+    "5 g × (100 / 100 − 1)",
+    "= 0 g"
+   ]
+  }
+ },
+ {
+  "name": "crosslinker at 100 mol%",
+  "kind": "crosslinker_mol",
+  "args": {
+   "monomer_mol": 0.1,
+   "mol_percent": 100
+  },
+  "expect": {
+   "error": "The crosslinker mol% must be below 100."
+  }
+ },
+ {
+  "name": "doubling time: final below start",
+  "kind": "doubling_time",
+  "args": {
+   "n0": 800000,
+   "n": 100000,
+   "hours": 72
+  },
+  "expect": {
+   "error": "The final count must be above the starting count."
+  }
+ },
+ {
+  "name": "viability: no cells",
+  "kind": "viability",
+  "args": {
+   "live": 0,
+   "dead": 0
+  },
+  "expect": {
+   "error": "Count at least one cell."
+  }
+ },
+ {
+  "name": "A260 RNA, no dilution",
+  "kind": "a260",
+  "args": {
+   "a260": 1,
+   "type": "RNA"
+  },
+  "expect": {
+   "formula": "RNA: ug/mL = A260 × 40 × dilution",
+   "answer": "40 ug/mL",
+   "steps": [
+    "1 × 40 × 1 = 40 ug/mL"
+   ]
+  }
+ },
+ {
+  "name": "A260 unknown type",
+  "kind": "a260",
+  "args": {
+   "a260": 1,
+   "type": "protein"
+  },
+  "expect": {
+   "error": "Use dsDNA, ssDNA or RNA."
+  }
+ },
+ {
+  "name": "A260 type toString",
+  "kind": "a260",
+  "args": {
+   "a260": 1,
+   "type": "toString"
+  },
+  "expect": {
+   "error": "Use dsDNA, ssDNA or RNA."
+  }
+ },
+ {
+  "name": "A260 type as a list",
+  "kind": "a260",
+  "args": {
+   "a260": 1,
+   "type": [
+    "RNA"
+   ]
+  },
+  "expect": {
+   "error": "Use dsDNA, ssDNA or RNA."
+  }
+ },
+ {
+  "name": "primer with spaces",
+  "kind": "wallace_tm",
+  "args": {
+   "sequence": "atgc ATGC atgc"
+  },
+  "expect": {
+   "formula": "Tm = 2(A + T) + 4(G + C)",
+   "answer": "36 °C",
+   "steps": [
+    "6 A or T, 6 G or C",
+    "2 × 6 + 4 × 6 = 36 °C"
+   ]
+  }
+ },
+ {
+  "name": "primer with N",
+  "kind": "wallace_tm",
+  "args": {
+   "sequence": "ATGN"
+  },
+  "expect": {
+   "error": "Use only A, C, G and T."
+  }
+ },
+ {
+  "name": "primer as a list",
+  "kind": "wallace_tm",
+  "args": {
+   "sequence": [
+    "ATGC"
+   ]
+  },
+  "expect": {
+   "error": "Enter the primer sequence."
+  }
+ },
+ {
+  "name": "DNA length not whole",
+  "kind": "dsdna_pmol",
+  "args": {
+   "ng": 100,
+   "bp": 10.5
+  },
+  "expect": {
+   "error": "The length (bp) must be a whole number."
+  }
+ },
+ {
+  "name": "Archimedes, wet heavier",
+  "kind": "archimedes_density",
+  "args": {
+   "mass_air": 8,
+   "mass_fluid": 10
+  },
+  "expect": {
+   "error": "The mass in air must be above the mass in the fluid."
+  }
+ },
+ {
+  "name": "porosity, measured above theoretical",
+  "kind": "porosity",
+  "args": {
+   "bulk": 3.1,
+   "theoretical": 3
+  },
+  "expect": {
+   "error": "The measured density cannot be above the theoretical density."
+  }
+ },
+ {
+  "name": "wt% to mol%, all A",
+  "kind": "wt_to_mol_percent",
+  "args": {
+   "wt_a": 100,
+   "mw_a": 100,
+   "mw_b": 200
+  },
+  "expect": {
+   "formula": "mol% A = (w_A / M_A) / (w_A / M_A + w_B / M_B) × 100",
+   "answer": "100 mol% A",
+   "steps": [
+    "n_A = 100 / 100 = 1",
+    "n_B = 0 / 200 = 0",
+    "100 × 1 / (1 + 0) = 100 mol%"
+   ]
+  }
+ },
+ {
+  "name": "DNA copies, huge",
+  "kind": "dsdna_copies",
+  "args": {
+   "ng": 1000000000,
+   "bp": 100
+  },
+  "expect": {
+   "error": "Those inputs give an answer too large to show."
+  }
+ },
+ {
+  "name": "seeding unit as a list",
+  "kind": "seeding",
+  "args": {
+   "density": 5,
+   "area_or_volume": 2,
+   "unit": [
+    1
+   ]
+  },
+  "expect": {
+   "error": "Enter the unit name."
+  }
+ },
+ {
+  "name": "seeding unit as a number",
+  "kind": "seeding",
+  "args": {
+   "density": 5,
+   "area_or_volume": 2,
+   "unit": 5
+  },
+  "expect": {
+   "error": "Enter the unit name."
+  }
+ },
+ {
+  "name": "molarity unit as a list",
+  "kind": "molarity",
+  "args": {
+   "mw": 58.44,
+   "molarity": 100,
+   "m_unit": [
+    "x"
+   ],
+   "volume": 50,
+   "v_unit": "mL"
+  },
+  "expect": {
+   "error": "Use one of M, mM, uM, nM, pM for the molar unit."
+  }
+ },
+ {
+  "name": "dilution unit as a number",
+  "kind": "dilution",
+  "args": {
+   "c1": 1,
+   "c1_unit": 1,
+   "c2": 100,
+   "c2_unit": "mM",
+   "v2": 50,
+   "v2_unit": "mL"
+  },
+  "expect": {
+   "error": "Use one of M, mM, uM, nM, pM for the molar unit."
+  }
+ },
+ {
+  "name": "dilution unit null",
+  "kind": "dilution",
+  "args": {
+   "c1": 1,
+   "c1_unit": null,
+   "c2": 100,
+   "c2_unit": "mM",
+   "v2": 50,
+   "v2_unit": "mL"
+  },
+  "expect": {
+   "error": "'null' is not a molar unit. Use one of M, mM, uM, nM, pM."
+  }
+ },
+ {
+  "name": "number as a list",
+  "kind": "dilution",
+  "args": {
+   "c1": [
+    5
+   ],
+   "c1_unit": "M",
+   "c2": 100,
+   "c2_unit": "mM",
+   "v2": 50,
+   "v2_unit": "mL"
+  },
+  "expect": {
+   "error": "The stock concentration must be a number."
+  }
+ },
+ {
+  "name": "number as an object",
+  "kind": "molarity",
+  "args": {
+   "mw": {
+    "v": 1
+   },
+   "molarity": 100,
+   "m_unit": "mM",
+   "volume": 50,
+   "v_unit": "mL"
+  },
+  "expect": {
+   "error": "The molecular weight must be a number."
+  }
+ },
+ {
+  "name": "number as true",
+  "kind": "percent",
+  "args": {
+   "percent": true,
+   "volume": 50,
+   "v_unit": "mL"
+  },
+  "expect": {
+   "error": "The percent must be a number."
+  }
+ },
+ {
+  "name": "kind toString",
+  "kind": "toString",
+  "args": {},
+  "expect": {
+   "error": "No calculation called 'toString'."
+  }
+ },
+ {
+  "name": "kind __proto__",
+  "kind": "__proto__",
+  "args": {},
+  "expect": {
+   "error": "No calculation called '__proto__'."
+  }
+ },
+ {
+  "name": "dilution fold 200 is a whole number",
+  "kind": "dilution",
+  "args": {
+   "c1": 2,
+   "c1_unit": "M",
+   "c2": 10,
+   "c2_unit": "mM",
+   "v2": 10,
+   "v2_unit": "mL"
+  },
+  "expect": {
+   "formula": "C1 V1 = C2 V2",
+   "answer": "50 uL of stock, made up to 10 mL",
+   "steps": [
+    "V1 = C2 V2 / C1 = (10 mM × 10 mL) / 2 M",
+    "take 50 uL of stock",
+    "add 9.95 mL of diluent to reach 10 mL"
+   ],
+   "fold": 200
+  }
+ },
+ {
+  "name": "count viability 90 is a whole number",
+  "kind": "count",
+  "args": {
+   "cells": 180,
+   "dead": 20
+  },
+  "expect": {
+   "formula": "cells per mL = mean per large square × dilution × 10,000",
+   "answer": "450,000 cells per mL",
+   "steps": [
+    "180 cells / 4 squares = 45 per square",
+    "× 1 dilution × 10,000 = 450,000 cells per mL",
+    "viability: 180 live of 200 = 90%"
+   ],
+   "value": 450000,
+   "viability": 90
+  }
+ },
+ {
+  "name": "a number in a result that is not finite is null",
+  "fn": "out",
+  "args": [
+   "Infinity",
+   "-Infinity",
+   "NaN",
+   2.5,
+   200
+  ],
+  "expect": [
+   null,
+   null,
+   null,
+   2.5,
+   200
+  ]
  }
 ]

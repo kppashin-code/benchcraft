@@ -21,7 +21,7 @@ REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 HYPERLINK = REL + "/hyperlink"
 
 # Characters XML 1.0 forbids even when escaped.
-_BAD = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
+_BAD = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 _ATTR = {'"': "&quot;"}
 
 CONTENT_TYPES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

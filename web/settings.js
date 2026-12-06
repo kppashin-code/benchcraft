@@ -1,5 +1,6 @@
 // Settings rows: the marks and row layout, row states, sign-in waits and Google. The Settings
 // page itself, and the rows that change the notebook's AI, Zotero and transcription state, are in ui.js.
+// Lab features and the Transcription rows' markup are here too.
 import * as B from "./lib/backend.js";
 import * as platform from "./lib/platform.js";
 
@@ -54,6 +55,34 @@ const foldSec = (id, title, inner) => `<details class="set-fold" data-fold="${id
     </details>`;
 const unlinkAll = `<div class="conn-foot"><button class="quiet sm" id="set-unlink-all">Unlink all</button></div>`;
 
+// A row with a muted line under its name; the line is repainted by the row's own state.
+const subRow = (id, name, sub) => `<div class="conn-row" data-conn="${id}"><div class="conn-name">${name}<div class="conn-sub">${sub}</div></div><div class="conn-state">${SPIN}</div><div class="conn-act"></div></div>`;
+// Settings > Connections > Transcription: the on-device model, then the words it listens for.
+const MODEL_NAME = "Whisper large-v3 turbo";
+const modelLine = (mb) => `${MODEL_NAME} · <span class="mono">${esc(mb)} MB</span>`;
+const voiceRows = (mb) => `<div class="conn-list" id="set-voice">
+      ${subRow("voice", "On-device transcription", modelLine(mb))}
+      ${subRow("terms", "Terms", "Glossary, reagents and entry titles")}
+    </div>`;
+
+// Settings > Lab features: one switch per feature (BenchShell keeps them in this browser).
+function featuresBody() {
+  const sh = window.BenchShell;
+  return `<div class="conn-list" id="set-features">${(sh?.features || []).map(([id, name, sub]) => {
+    const on = sh.feature(id);
+    return `<div class="conn-row feat-row" data-feat="${id}"><div class="conn-name">${name}<div class="conn-sub">${sub}</div></div>
+      <button class="switch" role="switch" aria-checked="${on}" aria-label="${name}" data-feature-pick="${id}"></button></div>`;
+  }).join("")}</div>`;
+}
+function wireFeatures(root) {
+  root.querySelectorAll("[data-feat]").forEach(row => row.onclick = () => {
+    const id = row.dataset.feat, sw = row.querySelector("[data-feature-pick]");
+    const on = !window.BenchShell.feature(id);
+    window.BenchShell.setFeature(id, on);
+    sw.setAttribute("aria-checked", String(on));
+  });
+}
+
 const unlinkedNow = async () => (await api("/settings")).unlinked || [];
 
 // Settings > Theme: the mode, then the colour scheme; Custom shows its three picks.
@@ -82,6 +111,7 @@ function themeBody(theme) {
 const ACTS = {
   unlink: "Unlink", link: "Link", add: "Add", addkey: "Add key", signin: "Sign in", signout: "Sign out",
   remove: "Remove", copy: "Copy", turnon: "Turn on", cancel: "Cancel", download: "Download", setup: "Set up",
+  retry: "Retry", view: "View",
 };
 const QUIET_ACTS = ["unlink", "signout", "remove", "cancel"];
 function connState(id, html, act = "") {
@@ -101,6 +131,14 @@ function syncActs() {
   lists.forEach(l => l.classList.toggle("two-act", two));
 }
 const connOk = (t) => `<span class="conn-ok">${t}</span>`, connOff = (t) => `<span class="conn-off">${t}</span>`;
+const connBad = (t) => `<span class="conn-bad">${t}</span>`;
+// A row's muted line, or the row's error in its place.
+function connSub(id, html, bad = false) {
+  const sub = document.querySelector(`[data-conn="${id}"] .conn-sub`);
+  if (!sub) return;
+  sub.innerHTML = html;
+  sub.classList.toggle("bad", bad);
+}
 const connWait = (t) => `<span class="conn-off">${SPIN} ${t}</span>`;
 const settingsOpen = () => modal.open && !!$("#set-conn");
 function setErr(t = "") { const err = $("#set-err"); if (err) err.textContent = t; }
@@ -188,4 +226,5 @@ function googleSetup() {
   dlg.showModal();
 }
 
+export { subRow, voiceRows, modelLine, featuresBody, wireFeatures, connBad, connSub };
 export { UNLINKABLE, connRow, AI_ROWS, CONN_ROWS, aiRow, KEY_SPEC, setFolded, keyRow, foldSec, unlinkAll, unlinkedNow, themeBody, connState, syncActs, connOk, connOff, connWait, settingsOpen, setErr, LOGIN, waitFor, wireSignOut, paintGoogle };

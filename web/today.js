@@ -4,9 +4,13 @@ import * as B from "./lib/backend.js";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const $ = (s, root = document) => root.querySelector(s);
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const hm = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const hm = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const day = (iso) => { const d = String(iso || "").slice(0, 10).split("-"); return d.length === 3 ? `${+d[2]} ${MONTHS[+d[1] - 1]}` : String(iso || ""); };
+
+// Lab features turned off in Settings stay off Today (see BenchShell.feature).
+const on = (f) => window.BenchShell?.feature ? window.BenchShell.feature(f) : true;
+document.addEventListener("bc:features", () => { if (ROOT && T && ROOT.isConnected && document.body.dataset.page === "today") draw(); });
 
 let ROOT = null, PID = null, OPEN_EXP = null, OPEN_TOOL = null, T = null, EVENTS = [], CALEV = null, CALSTATE = "", SOURCES = [];
 try { EVENTS = JSON.parse(localStorage.getItem("bc.icsEvents") || "[]"); } catch { EVENTS = []; }
@@ -59,7 +63,7 @@ function schedule() {
   const rows = [
     ...T.blocks.map((b) => ({ at: `${today} ${b.start}`, when: `Today ${b.start}`, what: b.label || (b.type === "maker" ? "Bench time" : "Meetings") })),
     ...eventsToday().map((e) => ({ at: e.start, when: `Today ${hm(e.start)}`, what: e.title || "Busy" })),
-    ...T.bookings.map((b) => { const s = new Date(b.start); return { at: b.start, when: `${s.toDateString() === today ? "Today" : wd(s)} ${hm(b.start)}`, what: `${b.resource}, until ${hm(b.end)}` }; }),
+    ...(on("bookings") ? T.bookings : []).map((b) => { const s = new Date(b.start); return { at: b.start, when: `${s.toDateString() === today ? "Today" : wd(s)} ${hm(b.start)}`, what: `${b.resource}, until ${hm(b.end)}` }; }),
   ].sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
   return `<section class="td-side">${sh("Schedule", "calendar")}
     ${rows.length ? rows.map((r) => `<div class="td-sched"><span class="muted">${esc(r.when)}</span>${esc(r.what)}</div>`).join("") : `<p class="small muted">Nothing booked</p>`}
@@ -110,7 +114,7 @@ function planEditor() {
       <select id="pl-type"><option value="maker">maker</option><option value="manager">manager</option></select>
       <input id="pl-label" placeholder="label, optional">
       <button class="ghost" id="pl-add">Add</button>
-      <button class="link" id="pl-week">copy to every weekday</button>
+      <button class="link" id="pl-week">Every weekday</button>
     </div>`;
 }
 
@@ -120,16 +124,15 @@ const sh = (title, icon, n) => `<h3 class="td-h3">${ico(icon)}${esc(title)}${n ?
 // What the work is for, as one quiet line under the date. Ends get revisited too.
 function purposeLine() {
   const p = T.purpose;
-  const stale = p && (Date.now() - Date.parse(p.created_at)) > 30 * 86400000;
   return `<details class="td-purpose">
     <summary>${p
-      ? `<span class="td-purpose-text">${esc(p.text)}</span><span class="td-purpose-act">${stale ? "A month on, still true? Revise" : "Revise"}</span>`
+      ? `<span class="td-purpose-text">${esc(p.text)}</span><span class="td-purpose-act">Revise</span>`
       : `<span class="td-purpose-add">${ico("compass")}Say what this work is for</span>`}</summary>
     <div class="td-purpose-edit">
       ${p ? `<p class="tiny muted">Written ${esc(p.created_at.slice(0, 10))}.</p>` : ""}
       <textarea id="pp-text" rows="2">${esc(p ? p.text : "")}</textarea>
-      ${p ? `<input id="pp-why" placeholder="what changed your mind, if anything" style="margin-top:6px">` : ""}
-      <button class="sm" id="pp-save" style="margin-top:8px">Save</button>
+      ${p ? `<input id="pp-why" placeholder="What changed your mind, if anything" style="margin-top:6px">` : ""}
+      <button class="sm" id="pp-save" style="margin-top:8px" hidden>Save</button>
     </div>
   </details>`;
 }
@@ -144,14 +147,16 @@ function focusItems() {
   if (owed.length === 1) { const o = owed[0]; out.push({ kind: "owed", icon: "message-circle-question", title: `Answer ${o.by}`, exp: o.experiment_id, tool: o.experiment_id ? "" : "claims", what: o.text.split("\n")[0], meta: day(o.date) }); }
   else if (owed.length) out.push({ kind: "owed", icon: "message-circle-question", title: `${owed.length} to answer`, tool: "claims", what: [...new Set(owed.map((o) => o.by))].join(", "), meta: "Claims" });
   for (const n of t.next) out.push({ kind: "next", icon: "flask-conical", title: n.title, exp: n.experiment_id, what: `Next: ${n.step}`, meta: day(n.since) });
-  const stock = [...t.low_reagents.map((r) => r.name), ...t.short_lines.map((l) => l.name)];
-  const out_n = t.low_reagents.filter((r) => r.status === "out").length;
-  if (stock.length) out.push({ kind: out_n ? "out" : "low", icon: "package", title: out_n ? `${stock.length} low or out` : `${stock.length} running low`, tool: t.low_reagents.length ? "bench" : "freezer", what: stock.join(", "), meta: t.low_reagents.length ? "Bench" : "Freezer" });
+  const low = on("bench") ? t.low_reagents : [], short = on("freezer") ? t.short_lines : [];
+  // Reagents count as Bench counts them (low or out); cell lines short of vials are their own row.
+  const out_n = low.filter((r) => r.status === "out").length;
+  if (low.length) out.push({ kind: out_n ? "out" : "low", icon: "package", title: out_n ? `${low.length} low or out` : `${low.length} running low`, tool: "bench", what: low.map((r) => r.name).join(", "), meta: "Bench" });
+  if (short.length) out.push({ kind: "low", icon: "snowflake", title: short.length === 1 ? "1 cell line low" : `${short.length} cell lines low`, tool: "freezer", what: short.map((l) => l.name).join(", "), meta: "Cell lines" });
   if (t.due.length) out.push({ kind: "due", icon: "calendar-clock", title: t.due.length === 1 ? t.due[0].title : `${t.due.length} due this week`, tool: "todo", what: t.due.length === 1 ? "Due this week" : t.due.map((x) => x.title).join(", "), meta: "To-do" });
   const lab = [
     ...t.checklists.filter((k) => !k.done_today).map((k) => k.name),
     ...t.trainings.filter((x) => x.status !== "done").map((x) => x.name),
-    ...t.approvals.filter((x) => (x.status || "pending") === "pending").map((x) => x.what),
+    ...(on("ordering") ? t.approvals : []).filter((x) => (x.status || "pending") === "pending").map((x) => x.what),
     ...t.rota.map((x) => x.task),
   ];
   if (lab.length) out.push({ kind: "admin", icon: "clipboard-check", title: lab.length === 1 ? lab[0] : `${lab.length} lab tasks`, tool: "lab", what: lab.length === 1 ? "Lab" : lab.join(", "), meta: "Lab" });
@@ -232,6 +237,14 @@ function wire() {
   ROOT.querySelectorAll("[data-rmlink]").forEach((b) => b.onclick = async () => { await B.api("/calendar/links", "DELETE", { name: b.dataset.rmlink }); reloadCal(); });
 
   const pp = $("#pp-save");
+  // Save shows once something has been changed, not as soon as the line is opened.
+  const ppText = $("#pp-text"), ppWhy = $("#pp-why");
+  if (pp && ppText) {
+    const was = ppText.value;
+    const changed = () => { pp.hidden = ppText.value.trim() === was.trim() && !(ppWhy && ppWhy.value.trim()); };
+    ppText.oninput = changed;
+    if (ppWhy) ppWhy.oninput = changed;
+  }
   if (pp) pp.onclick = async () => {
     try { await B.api(`/projects/${PID}/purpose`, "POST", { text: $("#pp-text").value, why_changed: $("#pp-why") ? $("#pp-why").value : "" }); T = await B.api(`/projects/${PID}/today`); draw(); }
     catch (e) { pp.insertAdjacentHTML("afterend", `<span class="err tiny"> ${esc(e.message)}</span>`); }

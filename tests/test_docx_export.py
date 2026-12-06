@@ -104,6 +104,10 @@ class DocxTest(unittest.TestCase):
         doc = ET.fromstring(parts(build_docx("", [{"h": 7, "text": "Deep"}, {"h": 0, "text": "Top"}]))["word/document.xml"])
         self.assertEqual(paragraphs(doc), [("Heading3", "Deep"), ("Heading1", "Top")])
 
+    def test_lone_surrogates_are_removed(self):
+        doc = ET.fromstring(parts(build_docx("", [{"p": "a\ud800b"}]))["word/document.xml"])
+        self.assertEqual(paragraphs(doc), [("", "ab")])
+
     def test_unknown_block_is_refused(self):
         with self.assertRaises(ValueError):
             build_docx("x", [{"table": []}])

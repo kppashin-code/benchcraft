@@ -1,10 +1,11 @@
-// Claims you stand behind: what each rests on, who challenged it, and how you answered.
+// Claims you stand behind: what each rests on, who challenged it, and how you answered. Shown on
+// the entry's Claims tab and on each run in Decisions (map.js).
 import * as B from "./lib/backend.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const $ = (s, root = document) => root.querySelector(s);
 const BASIS = { own: "checked myself", relied: "relying on someone", agent: "first suggested by AI" };
-const BY = { me: "me", colleague: "colleague", reviewer: "reviewer", agent: "agent" };
+const BY = { me: "me", colleague: "colleague", reviewer: "reviewer", agent: "agentic assistance" };
 const OUT = { stands: "it stands", revised: "revised", withdrawn: "withdrawn" };
 
 // Everything in an entry a claim can rest on, as pickable chips.
@@ -28,7 +29,7 @@ function badge(c) {
 }
 
 function challengeBlock(c, x) {
-  const who = x.by_type === "agent" ? "Agent" : `${esc(BY[x.by_type] || x.by_type)}${x.by_name ? `, ${esc(x.by_name)}` : ""}`;
+  const who = x.by_type === "agent" ? "Agentic assistance" : `${esc(BY[x.by_type] || x.by_type)}${x.by_name ? `, ${esc(x.by_name)}` : ""}`;
   const qs = x.by_type === "agent" ? `<ul class="ev q">${x.text.split("\n").map((q) => `<li>${esc(q)}</li>`).join("")}</ul>
       ${x.weakest_link ? `<div class="small"><strong>Weakest link:</strong> ${esc(x.weakest_link)}</div>` : ""}
       ${x.would_withdraw_if ? `<div class="small muted">Would withdraw it if: ${esc(x.would_withdraw_if)}</div>` : ""}
@@ -48,7 +49,7 @@ function challengeBlock(c, x) {
 }
 
 function historyLine(e) {
-  const t = { asserted: "claimed", revised: "reworded", withdrawn: "withdrew it", restated: "stood by it again", asked: `asked ${esc(e.by_name)} to find the weak point`, challenged: `challenged by ${esc(e.by_type === "agent" ? "the agent" : e.by_name || e.by_type)}`, answered: `answered: ${esc(OUT[e.outcome])}` }[e.type] || e.type;
+  const t = { asserted: "claimed", revised: "reworded", withdrawn: "withdrew it", restated: "stood by it again", asked: `asked ${esc(e.by_name)} to find the weak point`, challenged: `challenged by ${esc(e.by_type === "agent" ? "agentic assistance" : e.by_name || e.by_type)}`, answered: `answered: ${esc(OUT[e.outcome])}` }[e.type] || e.type;
   return `<li><span class="tiny muted">${e.created_at.slice(0, 10)}</span> ${t}${e.type === "revised" ? `: <s>${esc(e.old_text)}</s>` : ""}${e.text && ["withdrawn", "restated", "revised"].includes(e.type) ? ` <span class="muted">(${esc(e.text)})</span>` : ""}</li>`;
 }
 
@@ -56,7 +57,6 @@ export function claimRow(c, { ai, evidence, contacts, questions }) {
   // Without the entry open, the picker offers only what is already linked.
   evidence = evidence || (c.rests_on || []);
   const ev = new Map(evidence.map((x) => [`${x.k}:${x.id}`, x]));
-  const on = new Set((c.rests_on || []).map((r) => `${r.k}:${r.id}`));
   const q = (questions || []).find((x) => x.id === c.question_id);
   return `<div class="claim ${c.status === "withdrawn" ? "withdrawn" : ""}" data-claim="${c.id}">
     <div class="row" style="gap:8px;align-items:flex-start">
@@ -65,9 +65,19 @@ export function claimRow(c, { ai, evidence, contacts, questions }) {
       ${badge(c)}
     </div>
     ${(c.rests_on || []).length ? `<div class="chips cl-rests">${c.rests_on.map((r) => `<span class="chip mini" title="${esc(r.k)}">${esc((ev.get(`${r.k}:${r.id}`) || r).label)}</span>`).join("")}</div>` : ""}
-    ${c.my_account ? `<div class="small cl-acct">${esc(c.my_account)}</div>` : ""}
+    ${claimBody(c, { ai, evidence, contacts, questions })}
+    <div class="err tiny cl-err"></div>
+  </div>`;
+}
+
+// Everything under a claim's text: the account in your own words, each challenge, and the
+// fold where it is worked on (evidence, basis, challenge, reword, withdraw) and its record.
+export function claimBody(c, { ai, evidence, contacts, questions, open = false }) {
+  evidence = evidence || (c.rests_on || []);
+  const on = new Set((c.rests_on || []).map((r) => `${r.k}:${r.id}`));
+  return `    ${c.my_account ? `<div class="small cl-acct">${esc(c.my_account)}</div>` : ""}
     ${c.challenges.map((x) => challengeBlock(c, x)).join("")}
-    <details class="cl-more"><summary class="tiny">${c.status === "withdrawn" ? "Record" : "Work on it"}</summary>
+    <details class="cl-more"${open ? " open" : ""}><summary class="tiny">${c.status === "withdrawn" ? "Record" : "Work on it"}</summary>
       ${c.status === "withdrawn" ? "" : `
       <label class="tiny">What it rests on</label>
       <div class="chips cl-pick">${(evidence || []).map((x) => `<span class="chip mini ${on.has(`${x.k}:${x.id}`) ? "on" : ""}" data-ev="${esc(x.k)}:${esc(x.id)}">${esc(x.k)}: ${esc(x.label)}</span>`).join("") || `<span class="tiny muted">Nothing in this entry to link yet.</span>`}</div>
@@ -82,7 +92,7 @@ export function claimRow(c, { ai, evidence, contacts, questions }) {
       <div class="row cl-acts">
         <button class="ghost sm cl-save">Save</button>
         <button class="ghost sm cl-chal">Challenge it</button>
-        ${ai ? `<button class="ai sm cl-agent">Have the agent question it</button>` : ""}
+        ${ai ? `<button class="ai sm cl-agent">Question it</button>` : ""}
         <button class="ghost sm cl-ask">Ask a colleague</button>
         <button class="ghost sm cl-revise">Reword</button>
         <button class="ghost sm cl-withdraw">Withdraw</button>
@@ -91,9 +101,7 @@ export function claimRow(c, { ai, evidence, contacts, questions }) {
       ${c.status === "withdrawn" ? `<button class="ghost sm cl-restate">Stand by it again</button>` : ""}
       <ul class="cl-hist">${c.events.map(historyLine).join("")}</ul>
       ${c.challenges.length ? "" : `<button class="link cl-del">remove</button>`}
-    </details>
-    <div class="err tiny cl-err"></div>
-  </div>`;
+    </details>`;
 }
 
 export function renderClaimsCard(exp, ctx) {
@@ -101,7 +109,7 @@ export function renderClaimsCard(exp, ctx) {
   return `<div class="card" id="claims-card">
     <h3>Claims</h3>
     ${list.map((c) => claimRow(c, ctx)).join("")}
-    <details class="cl-more"><summary class="small">Add a claim</summary>
+    <details class="cl-more"><summary class="small">Add claim</summary>
       <textarea id="cl-new" rows="2" placeholder="one sentence you would defend if asked"></textarea>
       <div class="row cl-acts"><button class="ghost sm" id="cl-add">Add</button></div>
       <div class="err tiny" id="cl-add-err"></div>
@@ -156,7 +164,7 @@ export function wireClaims(root, { pid, experimentId, ask, contacts, done }) {
     btn(".cl-agent", async () => {
       const b = $(".cl-agent", row); b.disabled = true; b.textContent = "Thinking…";
       await run(() => B.api(`/claims/${id}/agent_challenge`, "POST"));
-      b.disabled = false; b.textContent = "Have the agent question it";
+      b.disabled = false; b.textContent = "Question it";
     });
     btn(".cl-del", (ev) => {
       const b = ev.target;
@@ -174,73 +182,3 @@ export function wireClaims(root, { pid, experimentId, ask, contacts, done }) {
     });
   });
 }
-
-// ---------- the Claims window: every claim, the questions you chose, and what is owed ----------
-
-let PID = null, VIEW = "claims", CTX = {}, OPEN_EXP = null;
-
-export async function openClaims(projectId, { ai, ask, openEntry, tab } = {}) {
-  PID = projectId; VIEW = tab || VIEW; CTX = { ai, ask }; OPEN_EXP = openEntry;
-  const modal = document.getElementById("modal");
-  modal.classList.add("wide");
-  await draw();
-  if (!modal.open) modal.showModal();
-}
-
-const QSTATUS = ["open", "pursuing", "parked", "yielded", "dropped"];
-
-async function draw() {
-  const [claims, questions, st, contacts] = await Promise.all([
-    B.api(`/projects/${PID}/claims`), B.api(`/projects/${PID}/questions`), B.api(`/projects/${PID}/standing`), B.api(`/projects/${PID}/contacts`),
-  ]);
-  const body = $("#modal-body");
-  const tabs = [["claims", "Claims"], ["owed", `Owed answers${st.owed.length ? ` (${st.owed.length})` : ""}`], ["questions", "Questions"]];
-  let inner = "";
-  if (VIEW === "claims") {
-    const live = claims.filter((c) => c.status !== "withdrawn"), gone = claims.filter((c) => c.status === "withdrawn");
-    inner = `<div class="cl-stats small">
-        <span><b>${st.answerable}</b> of ${st.claims} you can answer for</span>
-        <span><b>${st.relied}</b> relying on others</span>
-        ${st.agent_unexplained ? `<span><b>${st.agent_unexplained}</b> from AI, not yet in your words</span>` : ""}
-        <span><b>${st.answered}</b> of ${st.challenges} challenges answered</span>
-        <span><b>${st.from_people}</b> from people</span>
-        <span><b>${st.withdrawn}</b> withdrawn, <b>${st.revised}</b> reworded</span></div>
-      ${live.map((c) => claimRow(c, { ...CTX, evidence: null, contacts, questions })).join("") || `<p class="small muted">No claims yet.</p>`}
-      ${gone.length ? `<details><summary class="small">Withdrawn (${gone.length})</summary>${gone.map((c) => claimRow(c, { ...CTX, evidence: null, contacts, questions })).join("")}</details>` : ""}
-      <details class="cl-more"><summary class="small">Add a claim that spans entries</summary>
-        <textarea id="cl-new" rows="2" placeholder="one sentence you would defend if asked"></textarea>
-        <div class="row cl-acts"><button class="ghost sm" id="cl-add">Add</button></div><div class="err tiny" id="cl-add-err"></div></details>`;
-  } else if (VIEW === "owed") {
-    inner = st.owed.length ? st.owed.map((o) => `<div class="lab-row"><div><strong>${esc(o.claim)}</strong>
-        <div class="tiny muted">${esc(o.by)} &middot; ${o.date}</div><div class="small">${esc(o.text.split("\n")[0])}</div></div>
-        ${o.experiment_id ? `<span class="lab-acts"><button class="link" data-goexp="${o.experiment_id}">open entry</button></span>` : ""}</div>`).join("")
-      : `<p class="small muted">Nothing waiting.</p>`;
-  } else {
-    const n = (q) => claims.filter((c) => c.question_id === q.id && c.status !== "withdrawn").length;
-    inner = `${questions.map((q) => `<div class="lab-row" data-q="${q.id}"><div style="flex:1"><strong>${esc(q.text)}</strong> <span class="pill">${esc(q.status || "open")}</span>
-        ${q.why ? `<div class="small muted">why it matters: ${esc(q.why)}</div>` : ""}
-        ${q.yielded ? `<div class="small">it gave me: ${esc(q.yielded)}</div>` : ""}
-        <div class="tiny muted">${n(q)} claim${n(q) === 1 ? "" : "s"} answer it</div></div>
-        <span class="lab-acts"><select class="q-st">${QSTATUS.map((s) => `<option ${s === (q.status || "open") ? "selected" : ""}>${s}</option>`).join("")}</select>
-        <button class="link q-yield">what it gave me</button></span></div>`).join("") || `<p class="small muted">None yet.</p>`}
-      <h3 style="margin-top:16px">Add a question</h3>
-      <div class="cl-more"><input id="q-text" placeholder="the question"><input id="q-why" placeholder="why it matters to you">
-      <div class="row cl-acts"><button class="ghost sm" id="q-add">Add</button></div></div>`;
-  }
-  body.innerHTML = `<h2>Claims</h2>
-    <div class="chips" style="margin:6px 0 16px">${tabs.map(([k, l]) => `<span class="chip fz-tab ${k === VIEW ? "on" : ""}" data-ct="${k}">${l}</span>`).join("")}</div>
-    ${inner}<div class="err" id="ct-err"></div>`;
-  body.querySelectorAll("[data-ct]").forEach((c) => c.onclick = () => { VIEW = c.dataset.ct; draw(); });
-  body.querySelectorAll("[data-goexp]").forEach((b) => b.onclick = () => { document.getElementById("modal").close(); OPEN_EXP && OPEN_EXP(+b.dataset.goexp); });
-  if (VIEW === "claims") wireClaims(body, { pid: PID, experimentId: null, ask: CTX.ask, contacts, done: draw });
-  if (VIEW === "questions") {
-    const err = (e) => { $("#ct-err").textContent = e.message; };
-    $("#q-add").onclick = () => B.api(`/projects/${PID}/questions`, "POST", { text: $("#q-text").value, why: $("#q-why").value, status: "open" }).then(draw, err);
-    body.querySelectorAll("[data-q]").forEach((row) => {
-      const id = row.dataset.q;
-      $(".q-st", row).onchange = (e) => B.api(`/questions/${id}`, "PUT", { status: e.target.value }).then(draw, err);
-      $(".q-yield", row).onclick = async () => { const t = await CTX.ask("What did following this question give you?"); if (t) B.api(`/questions/${id}`, "PUT", { yielded: t }).then(draw, err); };
-    });
-  }
-}
-

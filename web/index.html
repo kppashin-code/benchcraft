@@ -31,7 +31,6 @@
     <div class="sb-scroll">
       <nav class="sb-section" aria-label="Pages" style="margin-top:4px">
         <button class="nav-item" id="pg-today"><i data-lucide="sun"></i><span class="nav-text">Today</span></button>
-        <button class="nav-item on" id="pg-notebook" aria-current="page"><i data-lucide="book-open"></i><span class="nav-text">Notebook</span></button>
         <button class="nav-item" id="btn-todo"><i data-lucide="list-todo"></i><span class="nav-text">To-do</span></button>
         <button class="nav-item" id="pg-voice"><i data-lucide="mic"></i><span class="nav-text">Capture</span></button>
       </nav>
@@ -39,14 +38,14 @@
       <nav class="sb-section" aria-label="Tools">
         <div class="sb-label">Tools</div>
         <button class="nav-item" id="btn-calc" data-opens-page><i data-lucide="calculator"></i><span class="nav-text">Calculator</span></button>
-        <button class="nav-item" id="btn-bench" data-opens-page><i data-lucide="test-tubes"></i><span class="nav-text">Bench</span></button>
-        <button class="nav-item" id="btn-freezer" data-opens-page><i data-lucide="snowflake"></i><span class="nav-text">Freezer</span></button>
+        <button class="nav-item" id="btn-bench" data-opens-page data-feature="bench"><i data-lucide="test-tubes"></i><span class="nav-text">Bench</span></button>
+        <button class="nav-item" id="btn-freezer" data-opens-page data-feature="freezer"><i data-lucide="snowflake"></i><span class="nav-text">Freezer</span></button>
         <button class="nav-item" id="btn-lab" data-opens-page><i data-lucide="microscope"></i><span class="nav-text">Lab</span></button>
         <button class="nav-item" id="btn-pen"><i data-lucide="pen-line"></i><span class="nav-text">Pen</span></button>
         <button class="nav-item" id="btn-brief" data-opens-page><i data-lucide="file-text"></i><span class="nav-text">Brief</span></button>
         <button class="nav-item" id="btn-week" data-opens-page><i data-lucide="calendar-range"></i><span class="nav-text">Week</span></button>
         <button class="nav-item" id="btn-slides" data-opens-page><i data-lucide="presentation"></i><span class="nav-text">Slides</span></button>
-        <button class="nav-item" id="btn-map" data-opens-page><i data-lucide="git-fork"></i><span class="nav-text">Decision map</span></button>
+        <button class="nav-item" id="btn-map" data-opens-page><i data-lucide="git-fork"></i><span class="nav-text">Decisions</span></button>
       </nav>
 
       <div class="sb-section">
@@ -76,10 +75,11 @@
     <header class="topbar">
       <button class="icon" id="btn-menu" title="Show sidebar  [" aria-label="Show sidebar"><i data-lucide="panel-left"></i></button>
       <div class="crumbs">
-        <span class="crumb" id="crumb-page">Notebook</span>
+        <span class="crumb" id="crumb-page">Research log</span>
         <span class="sep">/</span>
         <span class="now-title crumb cur" id="now-title"></span>
-        <span class="sep sep-tool">/</span>
+        <span class="crumb" id="crumb-parent" role="link" tabindex="0" hidden></span>
+        <span class="sep sep-tool" hidden>/</span>
         <span class="crumb cur" id="crumb-tool"></span>
       </div>
       <div class="stages" id="stages"></div>
