@@ -325,13 +325,13 @@ function entryHead(c) {
   const notes = benchNotes().length, adv = (EXP.advice || []).length;
   const figs = (EXP.figures || []).length + (EXP.datasets || []).length, claims = (EXP.claims || []).length;
   const count = { notes, advice: adv, figures: figs, claims };
-  const sum = [c ? "Reading saved" : "Running", notes ? `${notes} note${notes === 1 ? "" : "s"}` : "", adv ? `${adv} advice` : "",
-    EXP.created_at ? `started ${shortDate(EXP.created_at)}` : ""].filter(Boolean).join(" · ");
+  const cap = (k) => String(k).charAt(0).toUpperCase() + String(k).slice(1);
+  const sum = [c ? "Reading saved" : "Running", EXP.created_at ? `started ${shortDate(EXP.created_at)}` : "",
+    ...Object.entries(EXP.context || {}).filter(([, v]) => String(v ?? "").trim()).map(([k, v]) => `${cap(k)} ${v}`)].filter(Boolean).map(esc).join(" · ");
   return `<div class="entry-head">
     <div class="eh-top">
-      <div class="eh-title"><h2>${esc(EXP.title)}</h2><div class="eh-sum">${sum}</div></div>
-      <div class="entry-acts"><div class="row"><button class="ghost sm" id="btn-history">History</button><button class="ghost sm" id="btn-share">Share to Drive</button><button class="sm" id="btn-addnote">+ Add note</button></div>
-        <div class="tiny muted" id="share-msg">${EXP.shared_doc ? `<a href="${esc(EXP.shared_doc)}" target="_blank" rel="noopener">last shared ${esc((EXP.shared_at || "").slice(0, 10))}</a>` : ""}</div></div>
+      <div class="eh-title"><h2>${esc(EXP.title)}</h2>${EXP.question ? `<div class="eh-q">${esc(EXP.question)}</div>` : ""}<div class="eh-sum">${sum}</div></div>
+      <div class="entry-acts"><div class="row"><button class="ghost sm" id="btn-history">History</button><button class="sm" id="btn-addnote">Add note</button></div></div>
     </div>
     <div class="set-tabs etabs" role="tablist">${ETABS.map(([id, l]) => `<button role="tab" data-etab-go="${id}" aria-selected="${ETAB === id}" class="${ETAB === id ? "on" : ""}">${l}${count[id] ? ` <span class="etab-n">${count[id]}</span>` : ""}</button>`).join("")}</div>
   </div>`;
@@ -348,15 +348,11 @@ function nextStep(c) {
 }
 
 function renderOverview(c) {
-  const ctx = Object.entries(EXP.context || {});
   const last = benchNotes().slice(-1)[0];
   const adv = (EXP.advice || []).slice(-1)[0];
   const [step, label, tab] = nextStep(c);
   const tile = (title, body, go) => `<div class="ov-tile"><div class="ov-k">${title}</div>${body}${go ? `<div class="ov-go">${go}</div>` : ""}</div>`;
-  return `${EXP.question || ctx.length ? `<div class="ov-q">
-      ${EXP.question ? `<div class="qline"><b>Q:</b> ${esc(EXP.question)}</div>` : ""}
-      ${ctx.length ? `<div class="ctx">${ctx.map(([k, v]) => `<b>${esc(k)}:</b> ${esc(v)}`).join("&nbsp;&nbsp; ")}</div>` : ""}</div>` : ""}
-    <div class="ov-grid">
+  return `<div class="ov-grid">
       ${tile("Latest note", last ? `<div class="ov-v">${withHighlights(last.body)}</div><div class="ov-d">${shortDate(last.created_at)}${last.source === "voice" ? " · dictated" : ""}</div>` : `<div class="ov-v muted">None yet</div>`,
         `<button class="link" data-etab-go="notes">All notes</button>`)}
       ${tile("Next step", `<div class="ov-v">${step}</div>`, `<button class="ghost sm" data-etab-go="${tab}" data-etab-focus="1">${label}</button>`)}
@@ -398,7 +394,7 @@ function render() {
         <div style="margin-top:8px">
           ${EXP.notes.filter(n => n.source === "protocol").map(n => `
             <div class="step">
-              <div class="ctx" style="margin:0">${withHighlights(n.body)}
+              <div class="proto-step">${withHighlights(n.body)}
                 <button class="link" data-annot="${n.id}">annotate</button></div>
               ${(n.annotations || []).map(a => `<div class="stepnote">${esc(a.body)}
                 <button class="link" data-delannot="${a.id}">remove</button></div>`).join("")}
@@ -2262,17 +2258,6 @@ function wire(c, ch) {
   if (addq) addq.onclick = async () => {
     const q = await askText("What question is this entry asking?");
     if (q) { EXP = await api(`/experiments/${EXP.id}/question`, "PUT", { question: q }); render(); }
-  };
-
-  const share = $("#btn-share");
-  if (share) share.onclick = async () => {
-    share.disabled = true; share.textContent = "Sharing…";
-    try {
-      const out = await api(`/experiments/${EXP.id}/share`, "POST");
-      $("#share-msg").innerHTML = out.url ? `<a href="${esc(out.url)}" target="_blank" rel="noopener">Open the Google Doc</a>` : "Saved to your Drive.";
-      EXP = await api(`/experiments/${EXP.id}`);
-    } catch (e) { $("#share-msg").textContent = e.message; }
-    share.disabled = false; share.textContent = "Share to Drive";
   };
 
   const second = $("#btn-second");

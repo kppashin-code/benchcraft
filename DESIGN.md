@@ -97,9 +97,10 @@ buttons. Do not decorate headings with them.
   at the bottom the Agentic assistance switch and storage state.
 - **Workspace (centre).** A 44px top bar with the breadcrumb (project / folder / entry), the
   cycle stages and compact actions. Below it the content, at most 760px wide for reading.
-- **Entry page.** The title with a one-line summary (state, counts, start date), History, Share and
-  the one main action, `+ Add note`. Below it tabs: Overview, Notes, Advice, Figures, Reading and
-  Claims. Overview shows the question, the latest note, the next step and the latest advice and
+- **Entry page.** The title, the question under it, and one quiet line (state, start date and the
+  entry's context, such as Cell line KC-2 · Passage P6). Two buttons: History and the main action,
+  Add note. Below it tabs: Overview, Notes, Advice, Figures, Reading and
+  Claims. Overview shows the latest note, the next step and the latest advice and
   reading as bordered tiles. Each tab's form stays folded until it is needed.
 - **New entry** is a small quiet `+ New` beside the Research log heading, with New folder beside
   it. `C` and the palette reach it too.
