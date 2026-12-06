@@ -4,6 +4,8 @@ export const ALLOWED = {
   ".xlsx": "spreadsheet", ".xls": "spreadsheet", ".json": "table",
   ".png": "image", ".jpg": "image", ".jpeg": "image", ".tif": "image", ".tiff": "image",
   ".pdf": "document",
+  // Microscope files (Nikon, Zeiss, Leica): stored and listed, never previewed or profiled.
+  ".nd2": "microscopy", ".czi": "microscopy", ".lif": "microscopy",
 };
 export const MAX_BYTES = 20 * 1024 * 1024;
 

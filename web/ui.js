@@ -7,7 +7,15 @@ import { showToday } from "./today.js";
 import { planInput as voicePlanInput, checkPlan as checkVoicePlan, looksLikeAddress, STATUS_NAME, vocabularyInput, checkTerms, vocabularyLine, signature } from "./lib/voice.js";
 import { openLab } from "./lab.js";
 import { loadRecords, runSave, undoSave, describeAction, confirmChanges } from "./capture.js";
-import { renderClaimsCard, wireClaims, evidenceOf, openClaims } from "./claims.js";
+import { renderClaimsCard, wireClaims, evidenceOf } from "./claims.js";
+import { showWeek } from "./week.js";
+import { showCalc } from "./calc-page.js";
+import * as FIG from "./lib/figures.js";
+import { showBench } from "./bench.js";
+import { openMap } from "./map.js";
+import { suggestFolder, filingIndex } from "./lib/filing.js";
+import { UNLINKABLE, connRow, AI_ROWS, CONN_ROWS, aiRow, KEY_SPEC, setFolded, keyRow, foldSec, unlinkAll, unlinkedNow, themeBody, connState, syncActs, connOk, connOff, connWait, settingsOpen, setErr, LOGIN, waitFor, wireSignOut, paintGoogle } from "./settings.js";
+import { voiceRows, modelLine, featuresBody, wireFeatures, connBad, connSub } from "./settings.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c =>
@@ -107,13 +115,17 @@ function askText(question) {
   });
 }
 
+const NOT_YET_LINKED = ["github", "zotero"];
 async function boot() {
   let projects = await api("/projects");
   if (!projects.length) {
     projects = [await api("/projects", "POST", { name: "Untitled project", description: "" })];
   }
   PROJECT = projects[0];
-  const settings = await api("/settings");
+  let settings = await api("/settings");
+  // A new notebook has nothing connected yet: GitHub and Zotero found on this computer (the `gh`
+  // command, the Zotero app) wait until they are linked under Settings, Connections.
+  if (!settings.updated_at) settings = { ai: false, unlinked: [], ...await api("/settings", "PUT", { unlinked: NOT_YET_LINKED }) };
   AI = !!settings.ai && platform.modelLinked();
   if (!settings.onboarded) setTimeout(() => welcome(settings), 400);
   paintAi();
@@ -142,122 +154,241 @@ async function refreshList(selectId) {
   else { renderNewExperiment(); renderRail(); renderStages(); }
 }
 
-function renderLog() {
-  const groups = new Map([[null, []]]);
-  FOLDERS.forEach(f => groups.set(f.id, []));
-  LOG.forEach(e => groups.get(groups.has(e.folder_id) ? e.folder_id : null).push(e));
+// The research log in the sidebar: All entries, each folder and Unfiled, with counts. A row opens
+// its page in the workspace (the log page); an entry opens from there. Entries are filed by dragging
+// a row of the log page onto a folder, or from Unfiled's suggestion.
+let LOGVIEW = "all";
+const logCount = (v) => v === "all" ? LOG.length : v === "unfiled" ? LOG.filter(e => !FOLDERS.some(f => f.id === e.folder_id)).length
+  : LOG.filter(e => e.folder_id === v).length;
+const logViewOf = (e) => e && FOLDERS.some(f => f.id === e.folder_id) ? e.folder_id : "unfiled";
 
-  const item = (e) => {
-    return `<div class="log-item ${EXP && e.id === EXP.id ? "on" : ""}"
-      draggable="true" data-id="${e.id}">
-      <div class="t">${esc(e.title)}</div>
-      <div class="log-meta">
-        <span class="date">${e.created_at.slice(0, 10)}</span>
-        ${e.commitment_count ? `<span class="date">reading</span>` : ""}
-        ${e.recording_count ? `<span class="date">${e.recording_count} voice</span>` : ""}
-      </div>
-      <button class="trash" data-delexp="${e.id}" title="Delete this entry">${TRASH}</button>
+function renderLog() {
+  if (typeof LOGVIEW === "number" && !FOLDERS.some(f => f.id === LOGVIEW)) LOGVIEW = "all";
+  if (!LOG.length && !FOLDERS.length) {
+    $("#log").innerHTML = `<div style="padding:16px" class="small muted">Nothing yet.
+      <div class="drop" id="import-drop" style="margin-top:12px">Bring in my old notebook<br>
+        <span class="tiny">benchcraft-export.json</span></div>
+      <input type="file" id="import-file" accept="application/json,.json" style="display:none">
+      <div class="err tiny" id="import-err"></div></div>`;
+    wireImport();
+  } else {
+    const row = (v, name) => {
+      const n = logCount(v);
+      return `<button class="nav-item log-folder" data-view="${v}"${v === "all" ? "" : ` data-folder="${v === "unfiled" ? "" : v}"`}>
+        <span class="nav-text">${esc(name)}</span><span class="log-n${v === "unfiled" && n ? " warn" : ""}">${n}</span></button>`;
+    };
+    $("#log").innerHTML = row("all", "All entries") + FOLDERS.map(f => row(f.id, f.name)).join("")
+      + (FOLDERS.length || logCount("unfiled") ? row("unfiled", "Unfiled") : "");
+    $("#log").querySelectorAll("[data-view]").forEach(el => {
+      el.onclick = () => openLog(el.dataset.view === "all" || el.dataset.view === "unfiled" ? el.dataset.view : +el.dataset.view);
+      if (!("folder" in el.dataset)) return;
+      el.ondragover = (ev) => { ev.preventDefault(); el.classList.add("over"); };
+      el.ondragleave = () => el.classList.remove("over");
+      el.ondrop = async (ev) => {
+        ev.preventDefault();
+        el.classList.remove("over");
+        const id = +ev.dataTransfer.getData("text/plain");
+        if (id) await fileEntry(id, el.dataset.folder ? +el.dataset.folder : null);
+      };
+    });
+  }
+  paintLogOn();
+  if (PAGE === "log") renderLogPage();
+}
+
+// The sidebar row for where you are: the log page's own, or the open entry's folder.
+function paintLogOn() {
+  const here = PAGE === "log" ? LOGVIEW : PAGE === "notebook" && EXP ? logViewOf(EXP) : null;
+  $("#log").querySelectorAll("[data-view]").forEach(el => {
+    const on = here !== null && el.dataset.view === String(here);
+    el.classList.toggle("on", on);
+    el.toggleAttribute("aria-current", on);
+  });
+  if (PAGE === "notebook") $("#crumb-page").textContent = EXP ? (FOLDERS.find(f => f.id === EXP.folder_id)?.name || "Unfiled") : "Research log";
+}
+
+async function fileEntry(id, folderId) {
+  await api(`/experiments/${id}/folder`, "PUT", { folder_id: folderId });
+  [LOG, FOLDERS] = await Promise.all([api(`/projects/${PROJECT.id}/experiments`), api(`/projects/${PROJECT.id}/folders`)]);
+  if (EXP && EXP.id === id) EXP.folder_id = folderId;
+  renderLog();
+}
+
+async function openLog(view) {
+  LOGVIEW = view === "all" || view === "unfiled" || FOLDERS.some(f => f.id === view) ? view : "all";
+  if (PAGE !== "log") await setPage("log");
+  else { renderLogPage(); paintLogOn(); }
+  $("#todoview").scrollTop = 0;
+}
+
+function wireImport() {
+  const idrop = $("#import-drop");
+  if (!idrop) return;
+  const ifile = $("#import-file");
+  const run = async (f) => {
+    idrop.innerHTML = `${SPIN} bringing it in`;
+    try {
+      const out = await B.importOldNotebook(JSON.parse(await f.text()));
+      const projects = await api("/projects");
+      PROJECT = projects.find((p) => p.imported) || projects[0];
+      EXP = null;
+      await refreshList();
+      paintChain();
+      if (out.papers_without_files) {
+        $("#modal-body").innerHTML = `<h2>Your notebook is back</h2><p class="small">${out.experiments} entries in
+          ${out.folders} folders. ${out.papers_without_files} uploaded file${out.papers_without_files > 1 ? "s" : ""} came across as a
+          record only; drop the PDF or data file in again to attach it.</p>`;
+        modal.showAsDialog();
+      }
+    } catch (e) {
+      idrop.innerHTML = "Bring in my old notebook";
+      $("#import-err").textContent = e.message;
+    }
+  };
+  idrop.onclick = () => ifile.click();
+  idrop.ondragover = (e) => { e.preventDefault(); idrop.classList.add("over"); };
+  idrop.ondragleave = () => idrop.classList.remove("over");
+  idrop.ondrop = (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) run(e.dataTransfer.files[0]); };
+  ifile.onchange = () => ifile.files[0] && run(ifile.files[0]);
+}
+
+// An entry's state on the log page: Running until a reading is saved, To check until its outcome is in.
+function logState(e) {
+  const c = (e.commitments || [])[(e.commitments || []).length - 1];
+  if (!c) return ["Running", ""];
+  return c.resolution && c.resolution.verdict !== "unresolved" ? ["Done", ""] : ["To check", "warn"];
+}
+
+// The log page: one folder, All entries or Unfiled, as one bordered list.
+function renderLogPage() {
+  const v = LOGVIEW, folder = FOLDERS.find(f => f.id === v);
+  const unfiled = v === "unfiled";
+  const list = v === "all" ? LOG : unfiled ? LOG.filter(e => !FOLDERS.some(f => f.id === e.folder_id)) : LOG.filter(e => e.folder_id === v);
+  const title = folder ? folder.name : unfiled ? "Unfiled" : "All entries";
+  const fidx = unfiled ? filingIndex(FOLDERS, LOG) : null;
+  const sugg = new Map(unfiled ? list.map(e => [e.id, suggestFolder(e, FOLDERS, LOG, fidx)]) : []);
+  const trash = (e) => `<button class="trash" data-delexp="${e.id}" title="Delete this entry" aria-label="Delete this entry">${TRASH}</button>`;
+  const ctxLine = (e) => {
+    const c = Object.entries(e.context || {}).filter(([, x]) => String(x ?? "").trim()).slice(0, 2)
+      .map(([k, x]) => `${k.charAt(0).toUpperCase()}${k.slice(1)} ${x}`);
+    return c.map(esc).concat(`<span class="mono">${esc(e.created_at.slice(0, 10))}</span>`).join(" · ");
+  };
+  const row = (e) => {
+    if (unfiled) {
+      const s = sugg.get(e.id);
+      return `<div class="bn-row lg-row lg-unfiled" draggable="true" data-open="${e.id}" role="button" tabindex="0">
+        <span class="bn-name"><span>${esc(e.title)}</span><span class="lg-sub">${ctxLine(e)}</span></span>
+        ${s ? `<button class="chip lg-sugg" data-file="${e.id}" data-to="${s.id}" title="File in ${esc(s.name)}">${esc(s.name)}</button>` : "<span></span>"}
+        <span class="lg-other"><button class="quiet sm" data-other="${e.id}">Other</button></span>
+      </div>`;
+    }
+    const [st, cls] = logState(e);
+    return `<div class="bn-row lg-row" draggable="true" data-open="${e.id}" role="button" tabindex="0">
+      <span class="bn-name"><span>${esc(e.title)}</span>${e.question ? `<span class="lg-sub">${esc(e.question)}</span>` : ""}</span>
+      <span class="lg-state ${cls}">${st}</span>
+      <span class="lg-date mono">${esc(e.created_at.slice(0, 10))}</span>
+      ${trash(e)}
     </div>`;
   };
+  const acts = unfiled ? (list.length ? `<button class="quiet sm" id="lg-file-all"${[...sugg.values()].some(Boolean) ? "" : " disabled"}>File all</button>` : "")
+    : `<div class="row">${folder ? `<button class="quiet sm" id="lg-remove">Remove</button><button class="quiet sm" id="lg-rename">Rename</button>` : ""}<button class="sm" id="lg-new">New entry</button></div>`;
+  $("#todoview").innerHTML = `<div class="td-wrap lg-page"><div class="bn">
+    <div class="bn-head"><h2>${esc(title)}</h2>${acts}</div>
+    ${folder ? `<div class="err" id="lg-err" role="alert" hidden></div>` : ""}
+    ${list.length ? `<div class="bn-list">${list.map(row).join("")}</div>`
+      : `<p class="small muted">${unfiled ? "Nothing unfiled." : "Nothing here yet."}</p>`}
+  </div></div>`;
+  wireLogPage();
+}
 
-  let html = "";
-  for (const f of FOLDERS) {
-    const items = groups.get(f.id) || [];
-    html += `<div class="drop-zone" data-folder="${f.id}">
-      <div class="folder-head"><span>${esc(f.name)}</span>
-        <button class="link" data-delf="${f.id}">remove</button></div>
-      ${items.length ? items.map(item).join("")
-        : `<div class="drop-empty"></div>`}
-    </div>`;
-  }
-  const loose = groups.get(null) || [];
-  if (FOLDERS.length || loose.length) {
-    html += `<div class="drop-zone" data-folder="">
-      ${FOLDERS.length ? `<div class="folder-head"><span>Unfiled</span></div>` : ""}
-      ${loose.length ? loose.map(item).join("")
-        : `<div style="padding:10px 16px" class="tiny muted">Nothing unfiled.</div>`}
-    </div>`;
-  }
-  $("#log").innerHTML = html || `<div style="padding:16px" class="small muted">Nothing yet.
-    <div class="drop" id="import-drop" style="margin-top:12px">Bring in my old notebook<br>
-      <span class="tiny">benchcraft-export.json</span></div>
-    <input type="file" id="import-file" accept="application/json,.json" style="display:none">
-    <div class="err tiny" id="import-err"></div></div>`;
-  const idrop = $("#import-drop");
-  if (idrop) {
-    const ifile = $("#import-file");
-    const run = async (f) => {
-      idrop.innerHTML = `${SPIN} bringing it in`;
-      try {
-        const out = await B.importOldNotebook(JSON.parse(await f.text()));
-        const projects = await api("/projects");
-        PROJECT = projects.find((p) => p.imported) || projects[0];
-        EXP = null;
-        await refreshList();
-        paintChain();
-        if (out.papers_without_files) {
-          $("#modal-body").innerHTML = `<h2>Your notebook is back</h2><p class="small">${out.experiments} entries in
-            ${out.folders} folders. ${out.papers_without_files} uploaded file${out.papers_without_files > 1 ? "s" : ""} came across as a
-            record only; drop the PDF or data file in again to attach it.</p>`;
-          modal.showAsDialog();
-        }
-      } catch (e) {
-        idrop.innerHTML = "Bring in my old notebook";
-        $("#import-err").textContent = e.message;
+function wireLogPage() {
+  const root = $("#todoview");
+  const v = LOGVIEW;
+  root.querySelectorAll("[data-open]").forEach(el => {
+    const go = () => toEntry(+el.dataset.open);
+    el.onclick = (ev) => { if (!ev.target.closest("button, select")) go(); };
+    el.onkeydown = (ev) => { if ((ev.key === "Enter" || ev.key === " ") && ev.target === el) { ev.preventDefault(); go(); } };
+    el.ondragstart = (ev) => { el.classList.add("dragging"); ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", el.dataset.open); };
+    el.ondragend = () => el.classList.remove("dragging");
+  });
+  root.querySelectorAll("[data-delexp]").forEach(el => el.onclick = (ev) => { ev.stopPropagation(); confirmDeleteExperiment(+el.dataset.delexp); });
+  root.querySelectorAll("[data-file]").forEach(el => el.onclick = () => { el.disabled = true; fileEntry(+el.dataset.file, +el.dataset.to); });
+  root.querySelectorAll("[data-other]").forEach(el => el.onclick = () => {
+    const id = +el.dataset.other;
+    el.parentElement.innerHTML = `<select data-pick="${id}" aria-label="Folder"><option value="">Folder</option>
+      ${FOLDERS.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}<option value="new">New folder</option></select>`;
+    const sel = root.querySelector(`[data-pick="${id}"]`);
+    sel.focus();
+    sel.onchange = async () => {
+      if (sel.value === "new") {
+        const name = await askText("Folder name");
+        if (!name) { renderLogPage(); return; }
+        const before = new Set(FOLDERS.map(f => f.id));
+        FOLDERS = await api(`/projects/${PROJECT.id}/folders`, "POST", { name });
+        const made = FOLDERS.find(f => !before.has(f.id));
+        return made ? fileEntry(id, made.id) : renderLog();
       }
+      if (sel.value) fileEntry(id, +sel.value);
     };
-    idrop.onclick = () => ifile.click();
-    idrop.ondragover = (e) => { e.preventDefault(); idrop.classList.add("over"); };
-    idrop.ondragleave = () => idrop.classList.remove("over");
-    idrop.ondrop = (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) run(e.dataTransfer.files[0]); };
-    ifile.onchange = () => ifile.files[0] && run(ifile.files[0]);
+  });
+  const all = $("#lg-file-all");
+  if (all) all.onclick = async () => {
+    all.disabled = true;
+    const picks = [...root.querySelectorAll("[data-file]")].map(b => [+b.dataset.file, +b.dataset.to]);
+    for (const [id, to] of picks) await api(`/experiments/${id}/folder`, "PUT", { folder_id: to });
+    await reloadLog();
+  };
+  const nw = $("#lg-new");
+  if (nw) nw.onclick = () => newEntry(typeof v === "number" ? v : null);
+  const rn = $("#lg-rename");
+  if (rn) rn.onclick = () => renameFolder(v);
+  const rm = $("#lg-remove");
+  if (rm) rm.onclick = () => confirmRemoveFolder(v);
+}
+
+// Renaming has no route of its own: a folder of the new name takes every entry, then the old one goes.
+async function renameFolder(id) {
+  const f = FOLDERS.find(x => x.id === id);
+  if (!f) return;
+  const name = (await askText(`New name for "${f.name}"`) || "").trim();
+  if (!name || name === f.name) return;
+  const fail = (msg) => { const el = $("#lg-err"); if (el) { el.textContent = msg; el.hidden = !msg; } };
+  fail("");
+  let made = null;
+  try {
+    const before = new Set(FOLDERS.map(x => x.id));
+    const after = await api(`/projects/${PROJECT.id}/folders`, "POST", { name });
+    made = after.find(x => !before.has(x.id));
+    if (!made) throw new Error("the new folder was not made.");
+    for (const e of LOG.filter(x => x.folder_id === id)) await api(`/experiments/${e.id}/folder`, "PUT", { folder_id: made.id });
+    await api(`/folders/${id}`, "DELETE");
+  } catch (err) {
+    // Show what is now true (a half-done rename leaves both folders), then the error.
+    await reloadLog().catch(() => {});
+    fail(`Could not rename: ${err.message || err}`);
+    return;
   }
+  LOGVIEW = made.id;
+  if (EXP && EXP.folder_id === id) EXP.folder_id = made.id;
+  await reloadLog();
+}
 
-  $("#log").querySelectorAll(".log-item[data-id]").forEach(el =>
-    el.onclick = (ev) => {
-      if (ev.target.closest(".trash")) return;
-      if (PAGE !== "notebook") setPage("notebook");
-      openExperiment(+el.dataset.id);
-    });
-  $("#log").querySelectorAll("[data-delexp]").forEach(el => el.onclick = async (ev) => {
-    ev.stopPropagation();
-    confirmDeleteExperiment(+el.dataset.delexp);
-  });
-  $("#log").querySelectorAll("[data-delf]").forEach(el => el.onclick = async (ev) => {
-    ev.stopPropagation();
-    await api(`/folders/${el.dataset.delf}`, "DELETE");
-    await refreshList();
-  });
-
-  let dragId = null;
-  $("#log").querySelectorAll(".log-item[data-id]").forEach(el => {
-    el.ondragstart = (ev) => {
-      dragId = +el.dataset.id;
-      el.classList.add("dragging");
-      ev.dataTransfer.effectAllowed = "move";
-      ev.dataTransfer.setData("text/plain", String(dragId));
-    };
-    el.ondragend = () => {
-      dragId = null;
-      el.classList.remove("dragging");
-      $("#log").querySelectorAll(".drop-zone").forEach(z => z.classList.remove("over"));
-    };
-  });
-  $("#log").querySelectorAll(".drop-zone").forEach(zone => {
-    zone.ondragover = (ev) => { ev.preventDefault(); zone.classList.add("over"); };
-    zone.ondragleave = () => zone.classList.remove("over");
-    zone.ondrop = async (ev) => {
-      ev.preventDefault();
-      zone.classList.remove("over");
-      const id = dragId || +ev.dataTransfer.getData("text/plain");
-      if (!id) return;
-      const fid = zone.dataset.folder ? +zone.dataset.folder : null;
-      await api(`/experiments/${id}/folder`, "PUT", { folder_id: fid });
-      LOG = await api(`/projects/${PROJECT.id}/experiments`);
-      FOLDERS = await api(`/projects/${PROJECT.id}/folders`);
-      renderLog();
-    };
-  });
+// New entry works from any page: it leaves a tool page, Today or the log for the entry view first.
+// The entry that was open steps away, so the crumb, the sidebar and the panel do not still show it.
+async function newEntry(folderId = null) {
+  const into = folderId ?? (PAGE === "log" && typeof LOGVIEW === "number" ? LOGVIEW : null);
+  const tool = document.querySelector(".workspace > dialog.tool-page");
+  if (tool?.open) tool.close();
+  leaveEntry();
+  if (PAGE !== "notebook") await setPage("notebook");
+  renderNewExperiment(undefined, into);
+}
+function leaveEntry() {
+  EXP = null;
+  MATCHES = [];
+  renderStages();
+  paintLogOn();
+  renderRail();
 }
 
 function renderStages() {
@@ -279,9 +410,8 @@ async function openExperiment(id) {
   const other = !EXP || EXP.id !== id;
   if (other) ETAB = "overview";
   [EXP, CONTACTS, QUESTIONS] = await Promise.all([api(`/experiments/${id}`), api(`/projects/${PROJECT.id}/contacts`), api(`/projects/${PROJECT.id}/questions`)]);
-  document.querySelectorAll(".log-item[data-id]").forEach(el =>
-    el.classList.toggle("on", +el.dataset.id === id));
   render();
+  paintLogOn();
   if (other) $("#main").scrollTop = 0;
   renderStages();
   refreshRailData();
@@ -305,7 +435,7 @@ async function refreshRailData() {
 }
 
 async function reloadLog() {
-  LOG = await api(`/projects/${PROJECT.id}/experiments`);
+  [LOG, FOLDERS] = await Promise.all([api(`/projects/${PROJECT.id}/experiments`), api(`/projects/${PROJECT.id}/folders`)]);
   renderLog();
 }
 
@@ -320,13 +450,13 @@ function entryHead(c) {
   const notes = benchNotes().length, adv = (EXP.advice || []).length;
   const figs = (EXP.figures || []).length + (EXP.datasets || []).length, claims = (EXP.claims || []).length;
   const count = { notes, advice: adv, figures: figs, claims };
-  const sum = [c ? "Reading saved" : "Running", notes ? `${notes} note${notes === 1 ? "" : "s"}` : "", adv ? `${adv} advice` : "",
-    EXP.created_at ? `started ${shortDate(EXP.created_at)}` : ""].filter(Boolean).join(" · ");
+  const cap = (k) => String(k).charAt(0).toUpperCase() + String(k).slice(1);
+  const sum = [c ? "Reading saved" : "Running", EXP.created_at ? `started ${shortDate(EXP.created_at)}` : "",
+    ...Object.entries(EXP.context || {}).filter(([, v]) => String(v ?? "").trim()).map(([k, v]) => `${cap(k)} ${v}`)].filter(Boolean).map(esc).join(" · ");
   return `<div class="entry-head">
     <div class="eh-top">
-      <div class="eh-title"><h2>${esc(EXP.title)}</h2><div class="eh-sum">${sum}</div></div>
-      <div class="entry-acts"><div class="row"><button class="ghost sm" id="btn-history">History</button><button class="ghost sm" id="btn-share">Share to Drive</button><button class="sm" id="btn-addnote">+ Add note</button></div>
-        <div class="tiny muted" id="share-msg">${EXP.shared_doc ? `<a href="${esc(EXP.shared_doc)}" target="_blank" rel="noopener">last shared ${esc((EXP.shared_at || "").slice(0, 10))}</a>` : ""}</div></div>
+      <div class="eh-title"><h2>${esc(EXP.title)}</h2>${EXP.question ? `<div class="eh-q">${esc(EXP.question)}</div>` : ""}<div class="eh-sum">${sum}</div></div>
+      <div class="entry-acts"><div class="row"><button class="ghost sm" id="btn-history">History</button><button class="${ETAB === "reading" ? "ghost " : ""}sm" id="btn-addnote">Add note</button></div></div>
     </div>
     <div class="set-tabs etabs" role="tablist">${ETABS.map(([id, l]) => `<button role="tab" data-etab-go="${id}" aria-selected="${ETAB === id}" class="${ETAB === id ? "on" : ""}">${l}${count[id] ? ` <span class="etab-n">${count[id]}</span>` : ""}</button>`).join("")}</div>
   </div>`;
@@ -343,15 +473,11 @@ function nextStep(c) {
 }
 
 function renderOverview(c) {
-  const ctx = Object.entries(EXP.context || {});
   const last = benchNotes().slice(-1)[0];
   const adv = (EXP.advice || []).slice(-1)[0];
   const [step, label, tab] = nextStep(c);
   const tile = (title, body, go) => `<div class="ov-tile"><div class="ov-k">${title}</div>${body}${go ? `<div class="ov-go">${go}</div>` : ""}</div>`;
-  return `${EXP.question || ctx.length ? `<div class="ov-q">
-      ${EXP.question ? `<div class="qline"><b>Q:</b> ${esc(EXP.question)}</div>` : ""}
-      ${ctx.length ? `<div class="ctx">${ctx.map(([k, v]) => `<b>${esc(k)}:</b> ${esc(v)}`).join("&nbsp;&nbsp; ")}</div>` : ""}</div>` : ""}
-    <div class="ov-grid">
+  return `<div class="ov-grid">
       ${tile("Latest note", last ? `<div class="ov-v">${withHighlights(last.body)}</div><div class="ov-d">${shortDate(last.created_at)}${last.source === "voice" ? " · dictated" : ""}</div>` : `<div class="ov-v muted">None yet</div>`,
         `<button class="link" data-etab-go="notes">All notes</button>`)}
       ${tile("Next step", `<div class="ov-v">${step}</div>`, `<button class="ghost sm" data-etab-go="${tab}" data-etab-focus="1">${label}</button>`)}
@@ -365,6 +491,8 @@ function showEntryTab(id, focus = false) {
   ETAB = id;
   $("#main").querySelectorAll("[data-etab]").forEach(el => { el.hidden = el.dataset.etab !== id; });
   $("#main").querySelectorAll(".etabs [data-etab-go]").forEach(b => { b.classList.toggle("on", b.dataset.etabGo === id); b.setAttribute("aria-selected", String(b.dataset.etabGo === id)); });
+  // The Reading tab has its own main action, so Add note steps back there.
+  $("#btn-addnote")?.classList.toggle("ghost", id === "reading");
   $("#main").scrollTop = 0;
   if (!focus) return;
   const box = $(`[data-etab="${id}"]`);
@@ -393,7 +521,7 @@ function render() {
         <div style="margin-top:8px">
           ${EXP.notes.filter(n => n.source === "protocol").map(n => `
             <div class="step">
-              <div class="ctx" style="margin:0">${withHighlights(n.body)}
+              <div class="proto-step">${withHighlights(n.body)}
                 <button class="link" data-annot="${n.id}">annotate</button></div>
               ${(n.annotations || []).map(a => `<div class="stepnote">${esc(a.body)}
                 <button class="link" data-delannot="${a.id}">remove</button></div>`).join("")}
@@ -404,7 +532,7 @@ function render() {
         ? EXP.notes.filter(n => n.source !== "protocol").map(n => `
             <div class="notes-row small">
               <div>${withHighlights(n.body)}
-                <span class="muted tiny">${n.source === "voice" ? "dictated, " : ""}${n.created_at.slice(0, 10)}</span>
+                <span class="muted tiny">${n.source === "voice" ? "dictated, " : ""}${shortDate(n.created_at)}</span>
                 ${(n.used || []).length ? `<div class="usechips">${n.used.map(u => `<span class="usechip" title="${u.counted ? "taken off the shelf" : "logged; the units do not match the bottle, so stock was not changed"}">&minus;${u.amount} ${esc(u.unit)} ${esc(u.name)}</span>`).join("")}</div>` : ""}
               </div>
               <button class="trash" data-delnote="${n.id}" title="Delete this note">${TRASH}</button>
@@ -428,7 +556,7 @@ function render() {
     ${(EXP.cell_events || []).length ? `<div class="card"><h3>Cell lines</h3>
       ${EXP.cell_events.map(e => `<div class="small" style="margin-bottom:5px"><strong>${esc(e.line_name)}</strong>
         ${esc(e.type)}${e.passage ? `, P${esc(e.passage)}` : ""}${e.note ? `, ${esc(e.note)}` : ""}
-        <span class="muted tiny">${esc(e.date || e.created_at.slice(0, 10))}</span></div>`).join("")}</div>` : ""}`)}
+        <span class="muted tiny">${esc(shortDate(e.date || e.created_at))}</span></div>`).join("")}</div>` : ""}`)}
     ${sec("advice", renderAdvice())}
     ${sec("figures", `${renderFigures()}${renderDatasets()}${renderLinkedPapers()}`)}
     ${sec("reading", `${renderReading(c)}${c ? renderResolution(c, resp) : ""}${renderSecondOpinion()}`)}
@@ -442,7 +570,7 @@ function renderCommitment(c) {
   return `<div class="commitcard">
     <div class="hd">
       <span class="l">My reading</span>
-      <span class="p">${c.locked_at.slice(0, 10)}</span>
+      <span class="p">${shortDate(c.locked_at)}</span>
     </div>
     <div style="font-size:15.5px;line-height:1.6">${withHighlights(c.interpretation)}</div>
     ${c.confidence != null ? `<div class="meter">
@@ -466,7 +594,7 @@ function renderCommitment(c) {
 }
 
 function renderDatasets() {
-  const ds = EXP.datasets || [];
+  const ds = (EXP.datasets || []).filter(d => d.kind !== FIG.FIGURE_KIND);
   if (!ds.length) return "";
   return `<div class="card">
     <h3>Data from this run</h3>
@@ -479,7 +607,7 @@ function renderDatasets() {
 }
 
 // Advice from anyone, weighed by its reasons rather than by who gave it.
-const SOURCE_LABEL = { supervisor: "supervisor", peer: "peer", paper: "paper", protocol: "protocol", model: "model", other: "other" };
+const SOURCE_LABEL = { supervisor: "Supervisor", peer: "Peer", paper: "Paper", protocol: "Protocol", model: "Model", other: "Other" };
 function renderAdvice() {
   const list = EXP.advice || [];
   const opt = (a, v, l) => `<button class="wt ${a.stance === v ? "on" : ""}" data-adv="${a.id}" data-stance="${v}">${l}</button>`;
@@ -487,7 +615,7 @@ function renderAdvice() {
     <h3>Advice</h3>
     ${list.map(a => `<div class="adv">
       <div class="row" style="gap:8px;flex-wrap:wrap"><span class="pill">${esc(SOURCE_LABEL[a.source_type] || a.source_type)}</span>${a.source_name ? `<span class="small"><strong>${esc(a.source_name)}</strong></span>` : ""}
-        <span class="tiny muted">${a.created_at.slice(0, 10)}</span><span style="flex:1"></span><button class="link" data-advrm="${a.id}">remove</button></div>
+        <span class="tiny muted">${shortDate(a.created_at)}</span><span style="flex:1"></span><button class="link" data-advrm="${a.id}">remove</button></div>
       <div style="margin-top:4px">${esc(a.said)}</div>
       ${a.their_reason ? `<div class="small muted">Their reason: ${esc(a.their_reason)}</div>` : `<div class="tiny muted">No reason given with it.</div>`}
       <div class="weigh">
@@ -507,29 +635,140 @@ function renderAdvice() {
   </div>`;
 }
 
-// Figures pulled from GitHub through the helper on this Mac.
+// Figures: images and microscope files added from this computer (kept as data files of kind
+// "figure"), and figures pulled from GitHub through the helper on this Mac.
+let FIG_ADVICE = null;  // { eid, busy, err, panels, papers } for the open entry, until saved or dismissed
+const figFiles = () => (EXP.datasets || []).filter(d => d.kind === FIG.FIGURE_KIND);
 function renderFigures() {
-  const figs = EXP.figures || [];
+  const figs = EXP.figures || [], files = figFiles();
+  const adv = FIG_ADVICE && FIG_ADVICE.eid === EXP.id ? FIG_ADVICE : null;
+  const fileFig = (d) => `<figure class="fig">
+      ${FIG.isImage(d.filename) && d.asset_id ? `<img src="${esc(B.fileUrl(d))}" alt="${esc(d.label || d.filename)}" loading="lazy" data-figimg>` : ""}
+      <div class="fig-file" ${FIG.isImage(d.filename) && d.asset_id ? "hidden" : ""}><span>${esc(d.filename)}</span><span>${esc(FIG.typeOf(d.filename) || d.filename)} · ${FIG.sizeLabel(d.size_bytes)}</span></div>
+      <figcaption><input data-dscap="${d.id}" value="${esc(d.label || "")}" aria-label="Caption">
+        <div class="tiny muted"><span class="fig-name">${esc(d.filename)}</span>
+        <button class="link" data-dsrm="${d.id}">remove</button></div></figcaption></figure>`;
   return `<div class="card">
     <div class="row" style="justify-content:space-between"><h3 style="margin:0">Figures</h3>
-      <button class="ghost sm" id="fig-add">+ From GitHub</button></div>
-    ${figs.length ? `<div class="figs">${figs.map(f => `<figure class="fig">
+      <div class="row">${AI && (figs.length || files.length) ? `<button class="ai sm" id="fig-advice" ${adv && adv.busy ? "disabled" : ""}>${adv && adv.busy ? SPIN : ""}Suggest a layout</button>` : ""}
+      <button class="ghost sm" id="fig-add">+ Add</button></div></div>
+    ${figs.length || files.length ? `<div class="figs">${files.map(fileFig).join("")}${figs.map(f => `<figure class="fig">
       <img src="${esc(B.figureUrl(f))}" alt="${esc(f.caption)}" loading="lazy">
       <figcaption><input data-figcap="${f.id}" value="${esc(f.caption)}" aria-label="Caption">
         <div class="tiny muted">${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.repo.split("/")[1])}/${esc(f.path)}</a>` : esc(f.path)}
         <button class="link" data-figrm="${f.id}">remove</button></div></figcaption></figure>`).join("")}</div>`
       : `<p class="tiny muted" style="margin-top:6px">None yet.</p>`}
+    ${adv && adv.err ? `<div class="err">${esc(adv.err)}</div>` : ""}
+  </div>
+  ${AI && adv && adv.panels ? renderFigAdvice(adv) : ""}`;
+}
+
+function renderFigAdvice(a) {
+  return `<div class="ai-block fa">
+    <div class="who">Agentic assistance · Layout</div>
+    <div class="fa-panels">${a.panels.map(p => `<span class="fa-k">${esc(p.label)}</span><span>${esc(p.text)}</span>`).join("")}</div>
+    ${a.papers.length ? `<div class="fa-sub">From similar papers</div>
+      <div class="bn-list fa-papers">${a.papers.map(p => `<button class="bn-row" data-openc="${esc(p.key)}">
+        <span class="bn-name"><span>${esc(p.line)}</span>${p.figure ? `<span class="fa-fig">${esc(p.figure)}</span>` : ""}</span>
+        <span class="bn-loc">${esc(p.source)}</span></button>`).join("")}</div>` : ""}
+    <div class="fa-acts"><button class="ghost sm" id="fa-save">Save to notes</button><button class="quiet sm" id="fa-dismiss">Dismiss</button></div>
   </div>`;
 }
 
-async function pickFigure() {
-  modal.classList.add("wide");
-  $("#modal-body").innerHTML = `<h2>Figures from GitHub</h2><p class="small muted">${SPIN} loading your repositories</p>`;
-  modal.showModal();
+// Layout advice from the chosen model, citing papers on the entry's reading list.
+async function suggestLayout() {
+  const eid = EXP.id;
+  FIG_ADVICE = { eid, busy: true };
+  render();
+  try {
+    const papers = (await Promise.all((EXP.papers || []).map(p => api(`/papers/${encodeURIComponent(p.zotero_key)}`)
+      .then(r => ({ key: p.zotero_key, item: r.item, digest: r.digest })).catch(() => null)))).filter(Boolean);
+    const out = await B.askJSON(FIG.layoutInput(EXP, papers), FIG.checkLayout);
+    FIG_ADVICE = { eid, ...FIG.cleanLayout(out, papers) };
+  } catch (e) { FIG_ADVICE = { eid, err: e.message }; }
+  if (EXP && EXP.id === eid) render();
+}
+
+// Add figure: From file (images and microscope files, stored whole) or From GitHub.
+// One close listener for the dialog, however often Add figure redraws: it frees the preview.
+let figRevoke = null;
+modal.addEventListener("close", () => { const f = figRevoke; figRevoke = null; if (f) f(); });
+function addFigure(mode = "file") {
+  const eid = EXP.id;
+  let file = null, url = "";
+  const head = `<div class="fa-head"><h2>Add figure</h2>
+    <div class="chips lab-tabs" role="tablist">
+      <span class="chip fz-tab ${mode === "file" ? "on" : ""}" role="tab" tabindex="0" aria-selected="${mode === "file"}" data-figmode="file">From file</span>
+      <span class="chip fz-tab ${mode === "github" ? "on" : ""}" role="tab" tabindex="0" aria-selected="${mode === "github"}" data-figmode="github">From GitHub</span>
+    </div></div>`;
+  const wireHead = () => $("#modal-body").querySelectorAll("[data-figmode]").forEach(t => {
+    const go = () => { if (t.dataset.figmode !== mode) { if (url) URL.revokeObjectURL(url); addFigure(t.dataset.figmode); } };
+    t.onclick = go;
+    t.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
+  });
+  const acts = (add) => `<div class="fa-foot"><button class="quiet" data-close>Cancel</button>${add ? `<button id="fa-add" ${file && !FIG.fileProblem(file.name, file.size) ? "" : "disabled"}>Add</button>` : ""}</div>`;
+  if (!modal.open || modal.dataset.overlay !== "1") modal.showAsDialog();
+  figRevoke = () => { if (url) URL.revokeObjectURL(url); };
+  if (mode === "github") { $("#modal-body").innerHTML = `${head}<div id="fa-gh"></div>${acts(false)}`; wireHead(); pickFigure($("#fa-gh")); return; }
+
+  const draw = (err = "") => {
+    const problem = file ? FIG.fileProblem(file.name, file.size) : "";
+    const micro = file && FIG.isMicroscopy(file.name);
+    $("#modal-body").innerHTML = `${head}
+      ${file ? `<div class="fa-file">
+          <div><div class="fa-fname">${esc(file.name)}</div><div class="fa-ftype">${esc(FIG.typeOf(file.name) || "Unknown type")} · ${FIG.sizeLabel(file.size)}</div>
+          ${problem || err ? `<div class="err">${esc(problem || err)}</div>` : ""}</div>
+          <button class="quiet sm" id="fa-change">Change</button></div>
+        <div class="fa-body ${micro || problem ? "solo" : ""}">
+          ${micro || problem ? "" : `<div class="fa-prev"><img id="fa-img" src="${esc(url)}" alt=""></div>`}
+          <div><label for="fa-cap">Caption</label><input id="fa-cap" value="${esc(FIG.captionFrom(file.name))}"></div>
+        </div>`
+      : `<div class="drop fa-drop" id="fa-drop" tabindex="0" role="button">Choose a file</div>`}
+      <input type="file" id="fa-input" accept="${FIG.FIGURE_ACCEPT}" hidden>
+      ${acts(true)}`;
+    wireHead();
+    const input = $("#fa-input");
+    const choose = (f) => { if (!f) return; if (url) URL.revokeObjectURL(url); file = f; url = FIG.isImage(f.name) ? URL.createObjectURL(f) : ""; draw(); };
+    input.onchange = () => choose(input.files[0]);
+    const drop = $("#fa-drop");
+    if (drop) {
+      drop.onclick = () => input.click();
+      drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } };
+      drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+      drop.ondragleave = () => drop.classList.remove("over");
+      drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); choose(e.dataTransfer.files[0]); };
+    }
+    const change = $("#fa-change");
+    if (change) change.onclick = () => input.click();
+    // A TIFF most browsers cannot draw: no preview, just the caption.
+    const img = $("#fa-img");
+    if (img) img.onerror = () => { img.closest(".fa-prev").remove(); $("#modal-body .fa-body").classList.add("solo"); };
+    const add = $("#fa-add");
+    if (add) add.onclick = async () => {
+      const cap = $("#fa-cap").value.trim();
+      add.disabled = true; add.innerHTML = `${SPIN}Add`;
+      try {
+        const out = await B.uploadDataset(eid, file, FIG.FIGURE_KIND);
+        let e = out.experiment;
+        if (cap) {
+          await api(`/datasets/${out.dataset_id}`, "PUT", { kind: FIG.FIGURE_KIND, label: cap, notes: "" });
+          e = await api(`/experiments/${eid}`);
+        }
+        if (EXP && EXP.id === eid) EXP = e;
+        modal.close(); render();
+      } catch (er) { draw(er.message || "Could not add that file."); }
+    };
+  };
+  draw();
+}
+
+// The GitHub side of Add figure: pick a repository, then an image in it.
+async function pickFigure(box) {
+  box.innerHTML = `<p class="small muted">${SPIN} loading your repositories</p>`;
   let repos;
   try { repos = await api("/github/repos"); }
-  catch (e) { $("#modal-body").innerHTML = `<h2>Figures from GitHub</h2><div class="err">${esc(e.message)}</div>`; return; }
-  $("#modal-body").innerHTML = `<h2>Figures from GitHub</h2>
+  catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  box.innerHTML = `
     <div class="row" style="flex-wrap:wrap">
       <select id="gh-repo" style="flex:1;min-width:180px">${repos.map(r => `<option value="${esc(r.full_name)}">${esc(r.name)}${r.private ? " (private)" : ""}</option>`).join("")}</select>
       <input id="gh-filter" placeholder="filter, e.g. figures/ or umap" style="flex:1;min-width:180px">
@@ -599,7 +838,7 @@ function renderInk() {
       ${notes.map(n => `<div class="inknote">
         <button class="link rm" data-rmink="${n.id}">remove</button>
         ${inkSvg(n)}
-        <div class="tiny muted" style="padding:2px 4px 0">${n.created_at.slice(0, 10)}</div>
+        <div class="tiny muted" style="padding:2px 4px 0">${shortDate(n.created_at)}</div>
       </div>`).join("")}
     </div>` : ""}`;
 }
@@ -714,10 +953,10 @@ function renderCommitForm() {
       <div class="row" style="gap:14px">
         <label class="tiny" style="margin:0;font-weight:400;white-space:nowrap">
           <input type="checkbox" id="opt-guided" ${PREFS.guided ? "checked" : ""}
-            style="width:auto"> prompts</label>
+            style="width:auto"> Prompts</label>
         <label class="tiny" style="margin:0;font-weight:400;white-space:nowrap">
           <input type="checkbox" id="opt-conf" ${PREFS.confidence ? "checked" : ""}
-            style="width:auto"> confidence</label>
+            style="width:auto"> Confidence</label>
       </div>
     </div>
 
@@ -730,7 +969,7 @@ function renderCommitForm() {
       <textarea id="f-interpretation" rows="3"></textarea>
       <label>What result would change your mind?</label>
       <textarea id="f-disconfirming" rows="2"></textarea>
-      <label>What should the next experiment be? <span class="hint">Optional.</span></label>
+      <label>What should the next experiment be?</label>
       <textarea id="f-next" rows="2"></textarea>`
     : `
       <label>Aim</label>
@@ -740,9 +979,9 @@ function renderCommitForm() {
       <label>Conclusions</label>
       <textarea id="f-interpretation" rows="4" placeholder="what you make of it"></textarea>`}
 
-    <label>What surprised me <span class="hint">Optional.</span></label>
+    <label>What surprised me</label>
     <textarea id="f-surprise" rows="2"></textarea>
-    <label>What is particular about this run <span class="hint">Optional.</span></label>
+    <label>What is particular about this run</label>
     <textarea id="f-particular" rows="2"></textarea>
 
     ${PREFS.confidence ? `
@@ -774,7 +1013,7 @@ function renderSecondOpinion() {
   if (!AI && !all.length) return "";
   return `${all.map(({ ch, c, resp }) => c ? renderChallenge(ch, c, resp) : renderOpinionOnly(ch)).join("")}
     ${AI ? `<div class="card"><div class="row" style="flex-wrap:wrap">
-      <button class="ai" id="btn-second">Get a second opinion</button></div>
+      <button class="ai" id="btn-second">Second opinion</button></div>
       ${EXP.question ? "" : `<div class="tiny" style="color:var(--amber);margin-top:6px">This entry has no question yet. <button class="link" id="btn-addq">add the question</button></div>`}
       <div class="err" id="second-err"></div></div>` : ""}`;
 }
@@ -926,6 +1165,26 @@ async function confirmDeleteExperiment(id) {
   };
 }
 
+// A folder only groups entries: removing it keeps every entry, unfiled.
+function confirmRemoveFolder(id) {
+  const f = FOLDERS.find(x => x.id === id);
+  if (!f) return;
+  const n = LOG.filter(e => e.folder_id === id).length;
+  $("#modal-body").innerHTML = `
+    <h2>Remove "${esc(f.name)}"?</h2>
+    <p class="small muted">${n ? `Its ${n} ${n === 1 ? "entry stays" : "entries stay"}, unfiled.` : "It is empty."}</p>
+    <div class="row dlg-acts">
+      <button class="ghost" data-close>Keep it</button>
+      <button id="do-remove">Remove</button>
+    </div>`;
+  modal.showAsDialog();
+  $("#do-remove").onclick = async () => {
+    await api(`/folders/${id}`, "DELETE");
+    modal.close();
+    await refreshList();
+  };
+}
+
 function renderResolution(c, resp) {
   const r = c.resolution;
   const settled = r && r.verdict !== "unresolved";
@@ -951,7 +1210,7 @@ function renderResolution(c, resp) {
       <option value="overturned">It was overturned</option>
       <option value="unresolved" ${r ? "selected" : ""}>Still don't know</option>
     </select>
-    <label>What settled it? <span class="hint">Optional.</span></label>
+    <label>What settled it?</label>
     <textarea id="v-notes" rows="2">${r ? esc(r.notes) : ""}</textarea>
     <div class="form-acts"><button id="btn-verdict">Record outcome</button></div>
     <div class="err" id="v-err"></div>
@@ -1135,7 +1394,7 @@ function renderRefRail() {
             <button class="link" data-unmark="${h.id}">remove</button>
           </div>`).join("")}
         </div>` : ""}
-      ${AI ? `<button class="ghost" id="g-detect" style="margin-top:18px;width:100%">Scan this record for terms</button>` : ""}
+      ${AI ? `<button class="ghost" id="g-detect" style="margin-top:18px;width:100%">Find terms</button>` : ""}
       <div class="err tiny" id="g-err"></div>
       <div style="margin-top:16px">
         <h3>Add your own</h3>
@@ -1145,8 +1404,6 @@ function renderRefRail() {
           <button class="ghost" id="g-add">Add</button>
         </div>
       </div>
-      ${GLOSS.length > shown.length ? `<div class="tiny muted" style="margin-top:14px">
-        ${GLOSS.length - shown.length} more in the project glossary, not mentioned here.</div>` : ""}
     </div>`;
 
   $("#rail").querySelectorAll("[data-term]").forEach(el => el.onclick = () => {
@@ -1167,7 +1424,7 @@ function renderRefRail() {
       MATCHES = await api(`/projects/${PROJECT.id}/glossary/matches/${EXP.id}`);
       renderRail();
     } catch (err) {
-      b.disabled = false; b.textContent = "Scan this record for terms";
+      b.disabled = false; b.textContent = "Find terms";
       $("#g-err").textContent = err.message;
     }
   };
@@ -1266,7 +1523,7 @@ function memoTime(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return "";
   return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
     : d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
@@ -1293,7 +1550,7 @@ function voiceAction(q, a, i) {
   let k = kind, v = "", acts = "";
   if (a.type === "memo") {
     if (a.state === "pick") {
-      k = "Memo";
+      k = "File in";
       v = `<select class="va-pick" data-q="${q.id}" data-i="${i}">${LOG.slice(0, 40).map(e => `<option value="${e.id}">${esc(e.title)}</option>`).join("")}</select>`;
       acts = LOG.length ? b("keep", "Save", true) : b("keepnew", "New entry", true);
     } else { k = `Memo in`; v = esc(a.title); acts = undone ? "" : b("play", PLAYING === a.rid ? "Pause" : "Play") + b("undo", "Undo"); }
@@ -2194,7 +2451,31 @@ function wire(c, ch) {
   });
 
   const figAdd = $("#fig-add");
-  if (figAdd) figAdd.onclick = pickFigure;
+  if (figAdd) figAdd.onclick = () => addFigure();
+  const figAdv = $("#fig-advice");
+  if (figAdv) figAdv.onclick = suggestLayout;
+  const faSave = $("#fa-save");
+  if (faSave) faSave.onclick = async () => {
+    faSave.disabled = true;
+    try { EXP = await api(`/experiments/${EXP.id}/notes`, "POST", { body: FIG.layoutNote(FIG_ADVICE), source: "model" }); FIG_ADVICE = null; render(); }
+    catch (e) { faSave.disabled = false; FIG_ADVICE.err = e.message; render(); }
+  };
+  const faDismiss = $("#fa-dismiss");
+  if (faDismiss) faDismiss.onclick = () => { FIG_ADVICE = null; render(); };
+  $("#main").querySelectorAll("img[data-figimg]").forEach(img => {
+    const off = () => { img.hidden = true; img.nextElementSibling.hidden = false; };
+    if (img.complete && !img.naturalWidth) off(); else img.onerror = off;
+  });
+  $("#main").querySelectorAll("[data-dscap]").forEach(el => el.onchange = async () => {
+    const d = figFiles().find(x => x.id === +el.dataset.dscap);
+    if (!d) return;
+    await api(`/datasets/${d.id}`, "PUT", { kind: d.kind, label: el.value.trim() || d.label, notes: d.notes || "" });
+    EXP = await api(`/experiments/${EXP.id}`);
+  });
+  $("#main").querySelectorAll("[data-dsrm]").forEach(el => el.onclick = async () => {
+    if (!el.dataset.sure) { el.dataset.sure = "1"; el.textContent = "click again to remove"; return; }
+    EXP = await api(`/datasets/${el.dataset.dsrm}`, "DELETE"); render();
+  });
   $("#main").querySelectorAll("[data-figcap]").forEach(el => el.onchange = async () => { EXP = await api(`/figures/${el.dataset.figcap}`, "PUT", { caption: el.value }); });
   $("#main").querySelectorAll("[data-figrm]").forEach(el => el.onclick = async () => {
     if (!el.dataset.sure) { el.dataset.sure = "1"; el.textContent = "click again to remove"; return; }
@@ -2239,17 +2520,6 @@ function wire(c, ch) {
     if (q) { EXP = await api(`/experiments/${EXP.id}/question`, "PUT", { question: q }); render(); }
   };
 
-  const share = $("#btn-share");
-  if (share) share.onclick = async () => {
-    share.disabled = true; share.textContent = "Sharing…";
-    try {
-      const out = await api(`/experiments/${EXP.id}/share`, "POST");
-      $("#share-msg").innerHTML = out.url ? `<a href="${esc(out.url)}" target="_blank" rel="noopener">Open the Google Doc</a>` : "Saved to your Drive.";
-      EXP = await api(`/experiments/${EXP.id}`);
-    } catch (e) { $("#share-msg").textContent = e.message; }
-    share.disabled = false; share.textContent = "Share to Drive";
-  };
-
   const second = $("#btn-second");
   if (second) second.onclick = async () => {
     second.disabled = true;
@@ -2261,7 +2531,7 @@ function wire(c, ch) {
         : await api(`/experiments/${EXP.id}/challenge`, "POST");
       render(); paintChain();
     } catch (e) {
-      second.disabled = false; second.textContent = "Get a second opinion";
+      second.disabled = false; second.textContent = "Second opinion";
       $("#second-err").textContent = e.message;
     }
   };
@@ -2298,7 +2568,7 @@ function wire(c, ch) {
 
 let CTX_TPL = "blank";
 
-function renderNewExperiment(parentId) {
+function renderNewExperiment(parentId, folderId = null) {
   CTX_TPL = "blank";
   CTX = [["", ""]];
   const valueListId = (i) => `vals-${i}`;
@@ -2325,7 +2595,7 @@ function renderNewExperiment(parentId) {
     <textarea id="n-question" rows="2"></textarea>
     ${FOLDERS.length ? `<label>Folder</label>
       <select id="n-folder"><option value="">Unfiled</option>
-        ${FOLDERS.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}
+        ${FOLDERS.map(f => `<option value="${f.id}"${f.id === folderId ? " selected" : ""}>${esc(f.name)}</option>`).join("")}
       </select>` : ""}
     <label>Experimental context</label>
     <datalist id="ctx-keys">
@@ -2401,13 +2671,7 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   else renderRail();
 });
 
-// New entry works from any page: it leaves a tool page or Today for the notebook first.
-$("#btn-new").onclick = async () => {
-  const tool = document.querySelector(".workspace > dialog.tool-page");
-  if (tool?.open) tool.close();
-  if (PAGE !== "notebook") await setPage("notebook");
-  renderNewExperiment();
-};
+$("#btn-new").onclick = () => newEntry();
 
 $("#btn-pen").onclick = () => {
   if (!EXP) return;
@@ -2419,295 +2683,99 @@ $("#btn-pen").onclick = () => {
 };
 
 $("#btn-folder").onclick = async () => {
-  const name = await askText("Folder name, for example a protocol you run repeatedly:");
+  const name = await askText("Folder name");
   if (!name) return;
+  const before = new Set(FOLDERS.map(f => f.id));
   FOLDERS = await api(`/projects/${PROJECT.id}/folders`, "POST", { name });
+  const made = FOLDERS.find(f => !before.has(f.id));
   renderLog();
+  if (made) openLog(made.id);
 };
 
-$("#btn-brief").onclick = async () => {
-  $("#modal-body").innerHTML = `<h2>Supervisor brief</h2>
-    <p class="small muted">${SPIN} Assembling from your record</p>`;
-  modal.showModal();
-  try {
-    const { markdown } = await api(`/projects/${PROJECT.id}/brief`);
-    $("#modal-body").innerHTML = `<h2>Supervisor brief</h2>
-      <div class="brief">${esc(markdown).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")}</div>
-      <div class="row" style="margin-top:14px;flex-wrap:wrap">
-        <button id="brief-drive">Save to Google Drive</button>
-        <button class="ghost" id="brief-slides">Make slides</button>
-        <span class="tiny muted" id="brief-msg"></span>
-      </div>`;
-    $("#brief-drive").onclick = async () => {
-      $("#brief-msg").textContent = "Saving…";
-      try {
-        const out = await api(`/projects/${PROJECT.id}/brief/to_drive`, "POST", { markdown });
-        $("#brief-msg").innerHTML = out.url ? `Saved. <a href="${esc(out.url)}" target="_blank" rel="noopener">Open in Google Docs</a>` : "Saved to your Drive.";
-      } catch (e) { $("#brief-msg").textContent = e.message; }
-    };
-    $("#brief-slides").onclick = () => openSlides(PROJECT, EXP, FOLDERS, AI);
-  } catch (e) {
-    $("#modal-body").innerHTML = `<h2>Supervisor brief</h2><div class="err">${esc(e.message)}</div>`;
+// The brief's Markdown, only the forms it uses: ## and **bold** headings, "- " bullets (a second
+// level by indent), paragraphs, and **bold**, _italic_ and ~~struck~~ inline. Every line is escaped
+// before any tag is added, so nothing the model wrote is read as HTML.
+function briefHtml(md) {
+  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/~~(.+?)~~/g, "<s>$1</s>")
+    .replace(/(^|[\s(])_(\S(?:.*?\S)?)_(?=$|[\s).,;:])/g, "$1<em>$2</em>");
+  let html = "", para = [], depth = 0;
+  const flush = () => { if (para.length) html += `<p>${inline(para.join(" "))}</p>`; para = []; };
+  const close = (to) => { while (depth > to) { html += "</li></ul>"; depth--; } };
+  for (const raw of String(md || "").split("\n")) {
+    const line = raw.replace(/\s+$/, "");
+    if (!line.trim()) { flush(); continue; }
+    const item = /^(\s*)[-*] +(.*)$/.exec(line);
+    if (item) {
+      flush();
+      const level = item[1].replace(/\t/g, "  ").length >= 2 ? 2 : 1;
+      if (level > depth) { while (depth < level) { html += "<ul><li>"; depth++; } }
+      else { close(level); html += "</li><li>"; }
+      html += inline(item[2]);
+      continue;
+    }
+    const head = /^#{1,6} +(.*)$/.exec(line) || /^\*\*(.+?)\*\*$/.exec(line.trim());
+    close(0);
+    if (head) { flush(); html += `<h3>${inline(head[1])}</h3>`; }
+    else para.push(line.trim());
   }
-};
+  flush(); close(0);
+  return html;
+}
 
-$("#btn-graph").onclick = async () => {
-  const [g, cal] = await Promise.all([
-    api(`/projects/${PROJECT.id}/graph`),
-    api(`/projects/${PROJECT.id}/calibration`),
-  ]);
-  const byParent = {};
-  g.nodes.forEach(n => (byParent[n.parent || 0] ||= []).push(n));
-  const draw = (pid, depth) => (byParent[pid] || []).map(n => {
-    const move = n.confidence_after != null && n.confidence_after !== n.confidence
-      ? ` <span class="chip mini">${n.confidence} to ${n.confidence_after}</span>` : "";
-    return `<div style="margin-left:${depth * 20}px;padding:7px 0;${depth ? "border-left:1px solid var(--rule);padding-left:13px" : ""}">
-      <strong>${esc(n.title)}</strong>${n.confidence != null
-        ? ` <span class="conf muted small">confidence ${n.confidence}</span>` : ""}${move}
-      ${n.stance ? ` <span class="chip mini">${esc(n.stance)}</span>` : ""}
-      ${!n.challenged ? ` <span class="chip mini">unchallenged</span>` : ""}
-    </div>${draw(n.id, depth + 1)}`;
-  }).join("");
-
-  const stances = Object.entries(cal.stance_counts || {});
-  const pending = g.awaiting_verdict || [];
-  $("#modal-body").innerHTML = `<h2>Decision graph</h2>
-    ${draw(0, 0) || "<div class='small muted'>No experiments yet.</div>"}
-    <h3 style="margin-top:22px">Calibration</h3>
-    ${cal.resolved_n
-      ? `<div class="small">${cal.resolved_n} resolved call${cal.resolved_n > 1 ? "s" : ""}.
-         Brier score <strong>${cal.brier_score}</strong></div>
-         ${Object.entries(cal.buckets).map(([k, b]) =>
-           `<div class="small">Said ${k}: right ${b.mean_actual}% of the time
-            <span class="muted">(n=${b.n}, gap ${b.gap > 0 ? "+" : ""}${b.gap})</span></div>`).join("")}`
-      : `<div class="small muted">Nothing resolved yet.</div>`}
-    ${stances.length ? `<h3 style="margin-top:18px">After being challenged</h3>
-      <div class="small">${stances.map(([s, n]) => `${s}: ${n}`).join(", ")}</div>` : ""}
-    ${pending.length ? `<h3 style="margin-top:22px">Awaiting a verdict</h3>
-      ${pending.map(x => `<div class="small" style="padding:4px 0">
-        <button class="link" data-goto="${x.commitment_id}">${esc(x.title)}</button>
-        <span class="muted">stated ${x.confidence}</span>
-      </div>`).join("")}` : ""}`;
-  $("#modal-body").querySelectorAll("[data-goto]").forEach(el => el.onclick = async () => {
-    const node = g.nodes.find(n => n.commitment_id === +el.dataset.goto);
-    modal.close();
-    if (node) await openExperiment(node.id);
-  });
+// Supervisor brief. What the model wrote is marked as agentic assistance; the runs and claims
+// after it come from the record and are shown as plain text.
+async function openBrief() {
+  modal.classList.remove("wide");
+  $("#modal-body").innerHTML = `<h2>Supervisor brief</h2><p class="small muted">${SPIN} Assembling from your record</p>`;
   modal.showModal();
-};
+  let markdown;
+  try { ({ markdown } = await api(`/projects/${PROJECT.id}/brief`)); }
+  catch (e) { $("#modal-body").innerHTML = `<h2>Supervisor brief</h2><div class="err">${esc(e.message)}</div>`; return; }
+  const md = String(markdown || "");
+  const cut = md.search(/^## (My runs|Claims and what they rest on)\s*$/m);
+  const said = cut < 0 ? md : md.slice(0, cut), record = cut < 0 ? "" : md.slice(cut);
+  const fromModel = said.trim() && !/nothing to brief on\._\s*$/.test(said.trim());
+  $("#modal-body").innerHTML = `<h2>Supervisor brief</h2>
+    ${fromModel ? `<div class="ai-block"><div class="who">Agentic assistance · Brief</div><div class="brief">${briefHtml(said)}</div></div>`
+      : said.trim() ? `<div class="brief">${briefHtml(said)}</div>` : ""}
+    ${record.trim() ? `<div class="brief">${briefHtml(record)}</div>` : ""}
+    <div class="row" style="margin-top:14px;flex-wrap:wrap">
+      <button id="brief-drive">Save to Google Drive</button>
+      <button class="ghost" id="brief-slides">Make slides</button>
+      <span class="tiny muted" id="brief-msg"></span>
+    </div>`;
+  $("#brief-drive").onclick = async () => {
+    $("#brief-msg").textContent = "Saving…";
+    try {
+      const out = await api(`/projects/${PROJECT.id}/brief/to_drive`, "POST", { markdown: md });
+      $("#brief-msg").innerHTML = out.url ? `Saved. <a href="${esc(out.url)}" target="_blank" rel="noopener">Open in Google Docs</a>` : "Saved to your Drive.";
+    } catch (e) { $("#brief-msg").textContent = e.message; }
+  };
+  $("#brief-slides").onclick = () => openSlides(PROJECT, EXP, FOLDERS, AI);
+}
+$("#btn-brief").onclick = openBrief;
+
+// Decisions: every run as a tree, with its claims under it and the open questions.
+async function toEntry(id) { await setPage("notebook"); await openExperiment(id); }
+const openDecisionMap = () => openMap(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, hereId: EXP ? EXP.id : null });
+$("#btn-map").onclick = openDecisionMap;
 
 let REAGENTS = [];
 let CONTACTS = [], QUESTIONS = [];
 
-function pctLeft(r) {
-  if (!r.amount_total || r.amount_left == null) return null;
-  return Math.max(0, Math.min(100, Math.round(100 * r.amount_left / r.amount_total)));
-}
-
-async function openBench() {
-  REAGENTS = await api(`/projects/${PROJECT.id}/reagents`);
-  const restock = await api(`/projects/${PROJECT.id}/restock`);
-  modal.classList.add("wide");
-  $("#modal-body").innerHTML = `
-    <h2>The bench</h2>
-
-    ${restock.length ? `<div class="card" style="background:var(--amber-soft);border-color:var(--amber-line)">
-      <h3 style="color:var(--amber)">Tell the lab manager</h3>
-      ${restock.map(r => `<div class="small" style="margin-bottom:5px">
-        <strong>${esc(r.name)}</strong>
-        ${r.status === "out" ? "is out" : `is down to ${r.amount_left}${esc(r.unit)}`}
-        ${r.percent_left != null ? `<span class="muted">(${r.percent_left}%)</span>` : ""}
-        ${r.supplier ? `<span class="muted">, ${esc(r.supplier)} ${esc(r.catalogue)}</span>` : ""}
-      </div>`).join("")}
-      <button class="ghost sm" id="copy-restock" style="margin-top:8px">Copy as a list</button>
-      <span class="tiny muted" id="copied" style="margin-left:8px"></span>
-    </div>` : ""}
-
-    <div class="shelf">
-      ${REAGENTS.map(r => {
-        const p = pctLeft(r);
-        return `<div class="vial ${r.status}" data-reagent="${r.id}">
-          ${r.status !== "ok" ? `<div class="flag">${r.status === "out" ? "out" : "low"}</div>` : ""}
-          ${p != null ? `<div class="fill" style="height:${p}%"></div>` : ""}
-          <div class="nm">${esc(r.name)}</div>
-          <div class="sub">${esc(r.supplier || r.kind)}${r.lot ? `, lot ${esc(r.lot)}` : ""}</div>
-          <div class="amt">${r.amount_left != null
-            ? `${r.amount_left}${esc(r.unit)}${r.amount_total ? ` of ${r.amount_total}` : ""}`
-            : `<span class="muted">no amount tracked</span>`}</div>
-          ${r.location ? `<div class="loc">${esc(r.location)}</div>` : ""}
-        </div>`;
-      }).join("")}
-      <div class="vial" id="add-reagent" style="border-style:dashed;justify-content:center;
-        align-items:center;color:var(--ink-3)">+ Add something</div>
-    </div>`;
-  modal.showModal();
-
-  const copy = $("#copy-restock");
-  if (copy) copy.onclick = async () => {
-    const text = restock.map(r =>
-      `${r.name}${r.lot ? ` (lot ${r.lot})` : ""}: ${r.status === "out" ? "out" : `${r.amount_left}${r.unit} left`}`
-      + `${r.supplier ? `, ${r.supplier} ${r.catalogue}` : ""}`).join("\n");
-    try { await navigator.clipboard.writeText(text); $("#copied").textContent = "copied"; }
-    catch { $("#copied").textContent = "copy did not work here"; }
-  };
-  $("#modal-body").querySelectorAll("[data-reagent]").forEach(el =>
-    el.onclick = () => openReagent(+el.dataset.reagent));
-  $("#add-reagent").onclick = () => reagentForm(null);
-}
-
-async function openReagent(id) {
-  const r = await api(`/reagents/${id}`);
-  const p = pctLeft(r);
-  modal.classList.add("wide");
-  $("#modal-body").innerHTML = `
-    <button class="link" id="back-bench">back to the bench</button>
-    <h2 style="margin-top:8px">${esc(r.name)}</h2>
-    <div class="small muted">${esc(r.kind)}${r.status !== "ok"
-      ? ` <span class="pill ${r.status === "out" ? "" : "on"}">${r.status}</span>` : ""}</div>
-
-    <dl class="kv" style="margin-top:16px">
-      ${r.supplier ? `<dt>Supplier</dt><dd>${esc(r.supplier)} ${esc(r.catalogue)}</dd>` : ""}
-      ${r.lot ? `<dt>Lot</dt><dd>${esc(r.lot)}</dd>` : ""}
-      ${r.concentration ? `<dt>Concentration</dt><dd>${esc(r.concentration)}</dd>` : ""}
-      ${r.amount_left != null ? `<dt>Left</dt><dd>${r.amount_left}${esc(r.unit)}${
-        r.amount_total ? ` of ${r.amount_total}${esc(r.unit)}` : ""}${
-        p != null ? ` <span class="muted">(${p}%)</span>` : ""}</dd>` : ""}
-      ${r.location ? `<dt>Where</dt><dd>${esc(r.location)}</dd>` : ""}
-      ${r.opened_at ? `<dt>Opened</dt><dd>${esc(r.opened_at)}</dd>` : ""}
-      ${r.expires_at ? `<dt>Expires</dt><dd>${esc(r.expires_at)}</dd>` : ""}
-    </dl>
-    ${r.notes ? `<p class="small" style="margin-top:14px">${esc(r.notes)}</p>` : ""}
-
-    ${r.components.length ? `<h3 style="margin-top:22px">What is in it</h3>
-      <dl class="kv">${r.components.map(c => `
-        <dt style="text-transform:none;font-weight:400;font-size:13px;color:var(--ink)">
-          ${esc(c.name)}</dt>
-        <dd>${esc(c.final_conc)}
-          ${c.source_name ? `<span class="muted">from ${esc(c.source_name)}${
-            c.source_lot ? `, lot ${esc(c.source_lot)}` : ""}</span>` : ""}
-          <button class="link" data-delcomp="${c.id}">remove</button></dd>`).join("")}</dl>`
-      : ""}
-    <div class="rg-line rg-comp">
-      <input id="comp-name" placeholder="component">
-      <input id="comp-conc" placeholder="final conc.">
-      <select id="comp-src">
-        <option value="">made from</option>
-        ${REAGENTS.filter(x => x.id !== r.id).map(x =>
-          `<option value="${x.id}">${esc(x.name)}</option>`).join("")}
-      </select>
-      <button class="ghost" id="comp-add">Add</button>
-    </div>
-
-    ${r.used_in.length ? `<div class="small muted" style="margin-top:12px">
-      Goes into: ${r.used_in.map(u => esc(u.name)).join(", ")}.</div>` : ""}
-
-    <h3 style="margin-top:24px">Used in</h3>
-    ${r.uses.length ? r.uses.map(u => `<div class="small" style="margin-bottom:5px">
-      ${u.experiment_title ? `<strong>${esc(u.experiment_title)}</strong>` : "<em>no entry</em>"}
-      ${u.amount ? `, ${u.amount}${esc(r.unit)}` : ""}
-      ${u.note ? `, ${esc(u.note)}` : ""}
-      <span class="muted tiny">${u.created_at.slice(0, 10)}</span>
-      <button class="link" data-deluse="${u.id}">undo</button>
-    </div>`).join("") : `<div class="small muted">Not logged against anything yet.</div>`}
-
-    <div class="rg-line rg-use">
-      <input id="use-amt" type="number" step="any" placeholder="amount">
-      <input id="use-note" placeholder="what for">
-      <button class="ghost" id="use-add">Log use${EXP ? " here" : ""}</button>
-    </div>
-
-    <div class="row" style="margin-top:22px">
-      <button class="ghost sm" id="edit-reagent">Edit details</button>
-      <button class="ghost sm" id="archive-reagent">Archive</button>
-    </div>
-    <div class="err" id="r-err"></div>`;
-
-  $("#back-bench").onclick = openBench;
-  $("#comp-add").onclick = async () => {
-    const name = $("#comp-name").value.trim();
-    if (!name) return;
-    await api(`/reagents/${id}/components`, "POST", {
-      name, final_conc: $("#comp-conc").value.trim(),
-      source_reagent_id: $("#comp-src").value ? +$("#comp-src").value : null,
-    });
-    openReagent(id);
-  };
-  $("#modal-body").querySelectorAll("[data-delcomp]").forEach(el => el.onclick = async () => {
-    await api(`/components/${el.dataset.delcomp}`, "DELETE"); openReagent(id);
-  });
-  $("#use-add").onclick = async () => {
-    const amt = $("#use-amt").value;
-    await api(`/reagents/${id}/use`, "POST", {
-      experiment_id: EXP ? EXP.id : null,
-      amount: amt ? +amt : null, note: $("#use-note").value.trim(),
-    });
+// Lab features turned off in Settings stay closed, however they are reached (see BenchShell.feature).
+const featureOn = (f) => !window.BenchShell?.feature || window.BenchShell.feature(f);
+const openBench = () => featureOn("bench") && showBench({
+  PROJECT, EXP,
+  setReagents: (list) => { REAGENTS = list; },
+  refresh: async () => {
     if (EXP) EXP = await api(`/experiments/${EXP.id}`);
     render();
-    openReagent(id);
-  };
-  $("#modal-body").querySelectorAll("[data-deluse]").forEach(el => el.onclick = async () => {
-    await api(`/uses/${el.dataset.deluse}`, "DELETE");
-    if (EXP) { EXP = await api(`/experiments/${EXP.id}`); render(); }
-    openReagent(id);
-  });
-  $("#edit-reagent").onclick = () => reagentForm(r);
-  $("#archive-reagent").onclick = async () => {
-    await api(`/reagents/${id}`, "DELETE"); openBench();
-  };
-}
-
-function reagentForm(r) {
-  const v = (k, d = "") => esc(r && r[k] != null ? r[k] : d);
-  $("#modal-body").innerHTML = `
-    <button class="link" id="back-bench2">back to the bench</button>
-    <h2 style="margin-top:8px">${r ? "Edit" : "Add"}</h2>
-    <label>Name</label><input id="f-name" value="${v("name")}">
-    <div class="ctx-row rg-2">
-      <div><label>Supplier</label><input id="f-supplier" value="${v("supplier")}"></div>
-      <div><label>Catalogue</label><input id="f-cat" value="${v("catalogue")}"></div>
-    </div>
-    <div class="ctx-row rg-2">
-      <div><label>Lot</label><input id="f-lot" value="${v("lot")}"></div>
-      <div><label>Concentration</label><input id="f-conc" value="${v("concentration")}"></div>
-    </div>
-    <div class="ctx-row rg-4">
-      <div><label>Total</label><input id="f-total" type="number" step="any" value="${v("amount_total")}"></div>
-      <div><label>Left</label><input id="f-left" type="number" step="any" value="${v("amount_left")}"></div>
-      <div><label>Unit</label><input id="f-unit" value="${v("unit")}"></div>
-      <div><label>Warn at</label><input id="f-low" type="number" step="any" value="${v("low_at")}"></div>
-    </div>
-    <label>Where you left it</label>
-    <input id="f-loc" value="${v("location")}">
-    <div class="ctx-row rg-2">
-      <div><label>Opened</label><input id="f-opened" type="date" value="${v("opened_at")}"></div>
-      <div><label>Expires</label><input id="f-exp" type="date" value="${v("expires_at")}"></div>
-    </div>
-    <label>Notes</label><textarea id="f-notes" rows="2">${v("notes")}</textarea>
-    <div class="form-acts"><button id="f-save">Save</button></div>
-    <div class="err" id="f-err"></div>`;
-  $("#back-bench2").onclick = openBench;
-  $("#f-save").onclick = async () => {
-    const num = (id) => $(id).value === "" ? null : +$(id).value;
-    const body = {
-      name: $("#f-name").value.trim(), kind: (r && r.kind) || "reagent",
-      supplier: $("#f-supplier").value.trim(), catalogue: $("#f-cat").value.trim(),
-      lot: $("#f-lot").value.trim(), concentration: $("#f-conc").value.trim(),
-      unit: $("#f-unit").value.trim(), amount_total: num("#f-total"),
-      amount_left: num("#f-left"), low_at: num("#f-low"),
-      location: $("#f-loc").value.trim(), opened_at: $("#f-opened").value,
-      expires_at: $("#f-exp").value, notes: $("#f-notes").value.trim(),
-    };
-    if (!body.name) { $("#f-err").textContent = "A name, at least."; return; }
-    try {
-      if (r) await api(`/reagents/${r.id}`, "PUT", body);
-      else await api(`/projects/${PROJECT.id}/reagents`, "POST", body);
-      openBench();
-    } catch (e) { $("#f-err").textContent = e.message; }
-  };
-}
+  },
+});
 
 $("#btn-bench").onclick = openBench;
-$("#btn-freezer").onclick = () => { modal.classList.add("wide"); openFreezer(PROJECT.id, TODO_ON ? null : EXP, async () => { if (EXP && !TODO_ON) { EXP = await api(`/experiments/${EXP.id}`); } }); };
+$("#btn-freezer").onclick = () => { if (!featureOn("freezer")) return; modal.classList.add("wide"); openFreezer(PROJECT.id, TODO_ON ? null : EXP, async () => { if (EXP && !TODO_ON) { EXP = await api(`/experiments/${EXP.id}`); } }); };
 $("#btn-slides").onclick = () => openSlides(PROJECT, TODO_ON ? null : EXP, FOLDERS, AI);
 modal.addEventListener("close", () => {
   if (PROJECT) loadReagents();
@@ -2719,97 +2787,18 @@ modal.addEventListener("close", () => {
   }
 });
 
-let TEMPLATES = [], CALC = { kind: "dilution", result: null };
+let TEMPLATES = [];
 
-const CALC_FORMS = {
-  dilution: { label: "Dilution, C1V1 = C2V2", fields: [
-    ["c1", "stock conc.", "number", 1], ["c1_unit", "", "molar", "M"],
-    ["c2", "target conc.", "number", 100], ["c2_unit", "", "molar", "mM"],
-    ["v2", "final volume", "number", 50], ["v2_unit", "", "volume", "mL"]] },
-  molarity: { label: "Mass for a molarity", fields: [
-    ["mw", "MW (g/mol)", "number", 294.19],
-    ["molarity", "concentration", "number", 100], ["m_unit", "", "molar", "mM"],
-    ["volume", "volume", "number", 50], ["v_unit", "", "volume", "mL"]] },
-  percent: { label: "Percent solution, w/v", fields: [
-    ["percent", "percent", "number", 2],
-    ["volume", "volume", "number", 50], ["v_unit", "", "volume", "mL"]] },
-  serial: { label: "Serial dilution", fields: [
-    ["start", "starting conc.", "number", 1], ["unit", "", "molar", "mM"],
-    ["fold", "fold per step", "number", 10], ["steps", "steps", "number", 5]] },
-  seeding: { label: "Cell seeding", fields: [
-    ["density", "cells per unit", "number", 50000],
-    ["area_or_volume", "amount", "number", 6], ["unit", "unit name", "text", "cm2"]] },
-  rcf: { label: "rpm to x g", fields: [
-    ["rpm", "rpm", "number", 3000], ["radius_mm", "rotor radius (mm)", "number", 95]] },
-  rpm: { label: "x g to rpm", fields: [
-    ["rcf", "x g", "number", 300], ["radius_mm", "rotor radius (mm)", "number", 95]] },
-};
-const MOLAR_UNITS = ["M", "mM", "uM", "nM", "pM"];
-const VOL_UNITS = ["L", "mL", "uL", "nL"];
-
-function openCalc() {
-  modal.classList.remove("wide");
-  drawCalc();
-  modal.showModal();
-}
-
-function drawCalc() {
-  const form = CALC_FORMS[CALC.kind];
-  const field = ([key, label, type, dflt]) => {
-    if (type === "molar" || type === "volume") {
-      const opts = type === "molar" ? MOLAR_UNITS : VOL_UNITS;
-      return `<div><label>${esc(label || "unit")}</label>
-        <select data-arg="${key}">${opts.map(u =>
-          `<option ${u === dflt ? "selected" : ""}>${u}</option>`).join("")}</select></div>`;
-    }
-    return `<div><label>${esc(label)}</label>
-      <input data-arg="${key}" type="${type}" step="any" value="${esc(dflt)}"></div>`;
-  };
-
-  $("#modal-body").innerHTML = `
-    <h2>Calculator</h2>
-    <div class="chips" style="margin-bottom:14px">
-      ${Object.entries(CALC_FORMS).map(([k, f]) =>
-        `<span class="chip ${k === CALC.kind ? "on" : ""}" data-kind="${k}">${esc(f.label)}</span>`).join("")}
-    </div>
-    <div class="calc-grid">${form.fields.map(field).join("")}</div>
-    <div style="margin-top:14px"><button id="calc-go">Work it out</button></div>
-    <div class="err" id="calc-err"></div>
-    ${CALC.result ? `<div class="calc-out">
-      <div class="ans">${esc(CALC.result.answer)}</div>
-      <div class="frm">${esc(CALC.result.formula)}</div>
-      <div class="stp">${CALC.result.steps.map(esc).join("<br>")}</div>
-      ${EXP ? `<button class="ghost sm" id="calc-save" style="margin-top:12px">
-        Save into this entry</button>
-        <span class="tiny muted" id="calc-saved" style="margin-left:8px"></span>` : ""}
-    </div>` : ""}`;
-
-  $("#modal-body").querySelectorAll("[data-kind]").forEach(el => el.onclick = () => {
-    CALC.kind = el.dataset.kind; CALC.result = null; drawCalc();
-  });
-  $("#calc-go").onclick = async () => {
-    const args = {};
-    $("#modal-body").querySelectorAll("[data-arg]").forEach(el => {
-      args[el.dataset.arg] = el.type === "number" ? +el.value : el.value;
-    });
-    try {
-      CALC.result = await api("/calc", "POST", { kind: CALC.kind, args });
-      drawCalc();
-    } catch (e) { $("#calc-err").textContent = e.message; }
-  };
-  const save = $("#calc-save");
-  if (save) save.onclick = async () => {
-    const r = CALC.result;
+$("#btn-calc").onclick = () => showCalc({
+  EXP,
+  saveNote: async (r) => {
     EXP = await api(`/experiments/${EXP.id}/notes`, "POST", {
       body: `${r.answer}. ${r.formula}. ${r.steps.join("; ")}`,
       source: "calculation",
     });
     render();
-    $("#calc-saved").textContent = "saved into your bench notes";
-  };
-}
-
-$("#btn-calc").onclick = openCalc;
+  },
+});
 
 const NARROW = window.matchMedia("(max-width: 1080px)");
 function showPane(which) {
@@ -2831,111 +2820,6 @@ async function openHistory() {
     <div class="hist">${rows.map(r => `<div class="hrow ${r.kind}"><span class="hdate">${esc(r.at.slice(0, 16).replace("T", " "))}</span>
       <span class="hwhat">${esc(r.what)}</span>${r.detail ? `<span class="hdetail">${esc(r.detail.slice(0, 220))}</span>` : ""}</div>`).join("")}</div>`;
   modal.showModal();
-}
-
-// Search the whole notebook; entries open in place, other things open their tool.
-function openSearch() {
-  modal.classList.remove("wide");
-  $("#modal-body").innerHTML = `<h2>Search</h2>
-    <input id="sr-q" placeholder="a line, a lot number, a phrase from a note" autocomplete="off">
-    <div id="sr-out" class="sr-out"></div>`;
-  modal.showModal();
-  const q = $("#sr-q");
-  let t = null;
-  q.oninput = () => { clearTimeout(t); t = setTimeout(run, 150); };
-  q.focus();
-  async function run() {
-    const res = await api(`/projects/${PROJECT.id}/search?q=${encodeURIComponent(q.value)}`);
-    $("#sr-out").innerHTML = q.value.trim().length < 2 ? "" : res.length ? res.map((r, i) => `<button class="sr" data-i="${i}">
-      <span class="pill">${esc(r.kind)}</span><span class="sr-t">${esc(r.title)}</span><span class="sr-s">${esc(r.snippet)}</span></button>`).join("")
-      : `<p class="small muted">Nothing matches.</p>`;
-    $("#sr-out").querySelectorAll("[data-i]").forEach(b => b.onclick = async () => {
-      const r = res[+b.dataset.i];
-      modal.close();
-      if (r.experiment_id) { await setPage("notebook"); await openExperiment(r.experiment_id); return; }
-      if (r.tool === "bench") return openBench();
-      if (r.tool === "freezer") return $("#btn-freezer").click();
-      if (r.tool === "todo") return setPage("todo");
-      if (r.tool === "glossary") { TAB = "ref"; renderRail(); }
-    });
-  }
-}
-
-// The week, compiled straight from the record, for supervision or your own Friday look back.
-const WK_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const WK_DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const wkDate = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
-const wkYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-// "Mon 1 – Sun 7 Dec", "Mon 30 Nov – Sun 6 Dec", with the year only when it is not this one.
-function weekRange(from, to) {
-  const a = wkDate(from), b = wkDate(to), yr = b.getFullYear() !== new Date().getFullYear() ? ` ${b.getFullYear()}` : "";
-  const left = `${WK_DAY[a.getDay()]} ${a.getDate()}${a.getMonth() !== b.getMonth() ? ` ${WK_MON[a.getMonth()]}` : ""}${a.getFullYear() !== b.getFullYear() ? ` ${a.getFullYear()}` : ""}`;
-  return `${left} – ${WK_DAY[b.getDay()]} ${b.getDate()} ${WK_MON[b.getMonth()]}${yr}`;
-}
-const WK_VERDICT = { held: "mk", partly: "part", overturned: "bad" };
-async function openWeek(end) {
-  modal.classList.add("wide");
-  const w = await api(`/projects/${PROJECT.id}/week${end ? `?end=${end}` : ""}`);
-  const text = weekText(w);
-  const go = (kind, id, label) => `<button class="link" data-wgo="${kind}" data-wid="${id ?? ""}">${esc(label || "untitled")}</button>`;
-  const sections = [
-    ["Entries", w.entries.map(e => `${go("exp", e.experiment_id, e.title)} <span class="muted">${esc([...new Set(e.did)].join(", "))}</span>`)],
-    ["Readings", w.readings.map(r => `${go("exp", r.experiment_id, r.title)}: ${esc(r.interpretation)}`)],
-    ["Results", w.outcomes.map(o => `${go("exp", o.experiment_id, o.title)} <span class="pill ${WK_VERDICT[o.verdict] || ""}">${esc(o.verdict)}</span>`)],
-    ["Advice", w.advice.map(a => `${go("exp", a.experiment_id, a.title)}: ${esc(a.said)} <span class="muted">${esc([a.source === "model" ? "" : a.source_name || a.source, a.stance].filter(Boolean).join(", "))}</span>${a.source === "model" ? ` <span class="pill on">AI</span>` : ""}`)],
-    ["Used", w.reagents.map(r => `${go("bench", "", r.name)}${r.amount ? `, ${+r.amount.toFixed(3)} ${esc(r.unit)}` : ""}`).concat(w.cells.map(c => `${go("freezer", "", c.line)} ${esc(c.type)}${c.passage ? ` P${esc(c.passage)}` : ""}`))],
-    ["Done", w.done.map(d => go("todo", "", d))],
-    ["Next", w.next.map(n => `${go("exp", n.experiment_id, n.title)}: ${esc(n.step)}`)],
-  ];
-  const full = new Set(["Next"]);
-  const empty = sections.filter(([, xs]) => !xs.length).map(([t]) => t.toLowerCase());
-  $("#modal-body").innerHTML = `<div class="wk-head"><h2>Week</h2><span class="wk-range">${esc(weekRange(w.from, w.to))}</span>
-      <button class="icon" id="wk-prev" aria-label="Previous week" title="Previous week"><i data-lucide="chevron-left"></i></button><button class="icon" id="wk-next" aria-label="Next week" title="Next week"><i data-lucide="chevron-right"></i></button>
-      <button class="ghost sm" id="wk-copy">Copy</button><button class="ghost sm" id="wk-drive">Save to Drive</button></div>
-    <div class="week">
-      <section class="full" id="wk-cal" hidden><h3>Calendar</h3><div class="wk-cal"></div></section>
-      ${sections.filter(([, xs]) => xs.length).map(([t, xs]) => `<section${full.has(t) ? ` class="full"` : ""}><h3>${t}</h3><ul class="wk">${xs.map(x => `<li>${x}</li>`).join("")}</ul></section>`).join("")}
-    </div>
-    <p class="tiny muted wk-foot">${empty.length ? `Nothing this week: ${esc(empty.join(", "))}.` : ""} <span id="wk-msg"></span></p>`;
-  window.BenchShell?.paintIcons($("#modal-body"));
-  if (!modal.open) modal.showModal();
-  const shift = (n) => { const d = wkDate(w.from); d.setDate(d.getDate() + n); return wkYmd(d); };
-  $("#wk-prev").onclick = () => openWeek(shift(-7));
-  $("#wk-next").onclick = () => openWeek(shift(7));
-  $("#modal-body").querySelectorAll("[data-wgo]").forEach(b => b.onclick = async () => {
-    const kind = b.dataset.wgo;
-    modal.close();
-    if (kind === "exp") { await setPage("notebook"); return openExperiment(+b.dataset.wid); }
-    if (kind === "todo") return setPage("todo");
-    if (kind === "bench") return openBench();
-    if (kind === "freezer") return $("#btn-freezer").click();
-  });
-  $("#wk-copy").onclick = async () => { try { await navigator.clipboard.writeText(text); $("#wk-msg").textContent = "Copied"; } catch { $("#wk-msg").textContent = "Copy did not work here"; } };
-  $("#wk-drive").onclick = async () => {
-    $("#wk-msg").textContent = "Saving…";
-    try { const out = await api(`/projects/${PROJECT.id}/brief/to_drive`, "POST", { markdown: text }); $("#wk-msg").innerHTML = out.url ? `<a href="${esc(out.url)}" target="_blank" rel="noopener">Open in Google Docs</a>` : "Saved"; }
-    catch (e) { $("#wk-msg").textContent = e.message; }
-  };
-  // The calendar comes last and quietly: if no calendar is connected the box stays hidden.
-  const days = Array.from({ length: 7 }, (_, i) => shift(i));
-  const got = await Promise.all(days.map(d => api(`/calendar/day?date=${d}`).then(r => r.events || [], () => null)));
-  const box = $("#wk-cal");
-  if (!box || !box.isConnected || got.every(x => x === null) || !got.some(x => x && x.length)) return;
-  const time = (e) => e.allDay ? "All day" : new Date(e.start).toTimeString().slice(0, 5);
-  box.querySelector(".wk-cal").innerHTML = days.map((d, i) => { const dd = wkDate(d); return `<div class="wk-day"><b>${WK_DAY[dd.getDay()]} ${dd.getDate()}</b>${(got[i] || []).map(e => e.link ? `<a href="${esc(e.link)}" target="_blank" rel="noopener">${esc(time(e))} ${esc(e.title)}</a>` : `<span>${esc(time(e))} ${esc(e.title)}</span>`).join("")}</div>`; }).join("");
-  box.hidden = false;
-}
-function weekText(w) {
-  const L = [`# Week, ${weekRange(w.from, w.to)}`, ""];
-  const part = (t, xs) => { if (xs.length) L.push(`## ${t}`, "", ...xs.map(x => `- ${x}`), ""); };
-  part("Entries", w.entries.map(e => `${e.title} (${[...new Set(e.did)].join(", ")})`));
-  part("Readings", w.readings.map(r => `${r.title}: ${r.interpretation}`));
-  part("Results", w.outcomes.map(o => `${o.title}: ${o.verdict}`));
-  part("Advice", w.advice.map(a => `${a.title}: ${a.said} (${[a.source === "model" ? "AI" : a.source_name || a.source, a.stance].filter(Boolean).join(", ")})`));
-  part("Used", w.reagents.map(r => `${r.name}${r.amount ? `, ${+r.amount.toFixed(3)} ${r.unit}` : ""}`).concat(w.cells.map(c => `${c.line} ${c.type}${c.passage ? ` P${c.passage}` : ""}`)));
-  part("Done", w.done);
-  part("Next", w.next.map(n => `${n.title}: ${n.step}`));
-  return L.join("\n");
 }
 
 // A short first-run setup: who you are, what you want to get better at, and how much help you want.
@@ -3106,75 +2990,48 @@ async function setPage(page) {
   $(".wrap").hidden = TODO_ON;
   $("#panebar").classList.toggle("off", TODO_ON);
   $("#stages").hidden = TODO_ON;
-  $("#crumb-page").textContent = { notebook: "Notebook", today: "Today", todo: "To-do", voice: "Capture" }[page];
+  $("#crumb-page").textContent = { notebook: "Research log", log: "Research log", today: "Today", todo: "To-do", voice: "Capture" }[page];
   $("#now-title").hidden = TODO_ON;
   document.body.dataset.page = page;
-  for (const [id, p] of [["#pg-notebook", "notebook"], ["#pg-today", "today"], ["#btn-todo", "todo"], ["#pg-voice", "voice"]]) {
+  for (const [id, p] of [["#pg-today", "today"], ["#btn-todo", "todo"], ["#pg-voice", "voice"]]) {
     $(id).classList.toggle("on", p === page);
     $(id).toggleAttribute("aria-current", p === page);
   }
+  paintLogOn();
   $("#btn-pen").hidden = TODO_ON;
-  const toEntry = async (id) => { await setPage("notebook"); await openExperiment(id); };
+  if (page === "log") renderLogPage();
   if (page === "todo") await showTodos($("#todoview"), PROJECT.id, toEntry);
   if (page === "voice") { renderVoicePage(); refreshVocabulary(); }
   if (page === "today") await showToday($("#todoview"), PROJECT.id, toEntry, (tool) => {
     if (tool === "todo") return setPage("todo");
     if (tool === "bench") return $("#btn-bench").click();
     if (tool === "freezer") return $("#btn-freezer").click();
-    if (tool.startsWith("claims")) return openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, tab: tool === "claims-questions" ? "questions" : "claims" });
-    return openLab(PROJECT.id, null, tool === "lab-bookings" ? "bookings" : undefined);
+    if (tool.startsWith("claims")) return openMap(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, show: tool === "claims-questions" ? "questions" : "claims" });
+    return openLab(PROJECT.id, null, tool === "lab-bookings" && featureOn("bookings") ? "bookings" : undefined, LAB_NAV);
   });
 }
 $("#btn-todo").onclick = () => setPage("todo");
-$("#pg-notebook").onclick = () => setPage("notebook");
+// The entry's folder in the top bar opens that folder's page.
+$("#crumb-page").addEventListener("click", () => { if (PAGE === "notebook" && EXP && !$(".workspace").classList.contains("paged")) openLog(logViewOf(EXP)); });
 $("#pg-today").onclick = () => setPage("today");
 $("#pg-voice").onclick = () => setPage("voice");
-$("#btn-lab").onclick = () => openLab(PROJECT.id, TODO_ON ? null : EXP);
-$("#btn-claims").onclick = () => openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: async (id) => { await setPage("notebook"); await openExperiment(id); } });
-$("#btn-week").onclick = () => openWeek();
+// Lab, Protocols opens entries and starts new ones from a protocol.
+const LAB_NAV = {
+  openEntry: toEntry,
+  newEntry: async (tid) => {
+    TEMPLATES = await api("/templates");
+    leaveEntry();
+    await setPage("notebook");
+    renderNewExperiment();
+    const sel = $("#n-tpl");
+    if (sel && TEMPLATES.some(t => t.id === tid)) { sel.value = tid; sel.dispatchEvent(new Event("change")); }
+  },
+};
+$("#btn-lab").onclick = () => openLab(PROJECT.id, TODO_ON ? null : EXP, undefined, LAB_NAV);
+$("#btn-week").onclick = () => showWeek({ PROJECT, setPage, openExperiment, openBench });
 
 // Settings: what Benchcraft connects to, which AI answers, and how the app looks.
 let SET_TAB = "connections", KEY_EDIT = "";
-// The official Claude mark (Simple Icons, CC0), in Claude orange.
-const CLAUDE_MARK = `<svg class="conn-mark" viewBox="0 0 24 24" aria-hidden="true"><path fill="#D97757" d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg>`;
-// The OpenAI mark (Simple Icons, CC0), in the text colour.
-const OPENAI_MARK = `<svg class="conn-mark fg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg>`;
-// Google's four-colour G.
-const GOOGLE_MARK = `<svg class="conn-mark" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
-// The GitHub mark (Simple Icons, CC0), in the text colour.
-const GITHUB_MARK = `<svg class="conn-mark fg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>`;
-// The Zotero Z (Simple Icons, CC0), in Zotero red.
-const ZOTERO_MARK = `<svg class="conn-mark" viewBox="0 0 24 24" aria-hidden="true"><path fill="#CC2936" d="M21.231 2.462 7.18 20.923h14.564V24H2.256v-2.462L16.308 3.076H2.975V0h18.256v2.462z"/></svg>`;
-const MARKS = { claude: CLAUDE_MARK, openai: OPENAI_MARK, google: GOOGLE_MARK, github: GITHUB_MARK, zotero: ZOTERO_MARK };
-// What "Unlink all" covers: the linkable rows of the Connections and AI sections.
-const UNLINKABLE = ["github", "zotero", "api", "openai"];
-const connRow = (id, icon, name) => `<div class="conn-row" data-conn="${id}">${MARKS[icon] || `<i data-lucide="${icon}"></i>`}<div class="conn-name">${name}</div><div class="conn-state">${SPIN}</div><div class="conn-act"></div></div>`;
-// The AI section: the four sources a model call can use; the one picked answers (settings ai_source).
-const AI_ROWS = [["claude", "claude", "Claude"], ["chatgpt", "openai", "ChatGPT"], ["api", "key-round", "Anthropic API key"], ["openai", "key-round", "OpenAI API key"]];
-const CONN_ROWS = [["google", "google", "Google"], ["github", "github", "GitHub"], ["zotero", "zotero", "Zotero"]];
-const aiRow = (id, icon, name) => connRow(id, icon, name).replace('class="conn-row"', 'class="conn-row pickable"')
-  .replace(`data-conn="${id}">`, `data-conn="${id}"><button class="conn-pick" role="radio" aria-checked="false" tabindex="-1" aria-label="${name}"></button>`);
-const KEY_SPEC = {
-  api: { ok: /^sk-ant-/, hint: "sk-ant-…", label: "Anthropic API key", err: "Anthropic API keys start with sk-ant-." },
-  openai: { ok: /^sk-(?!ant-)/, hint: "sk-…", label: "OpenAI API key", err: "OpenAI API keys start with sk-." },
-  zotero: { ok: /^[A-Za-z0-9]+$/, hint: "Zotero API key", label: "Zotero API key", err: "Zotero API keys are letters and digits." },
-};
-// The three foldable sections; which are folded is remembered in this browser.
-const FOLD_KEY = "benchcraft.settingsFolded";
-const folded = () => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || "[]"); } catch { return []; } };
-function setFolded(id, shut) {
-  const list = folded().filter(x => x !== id);
-  try { localStorage.setItem(FOLD_KEY, JSON.stringify(shut ? [...list, id] : list)); } catch { /* storage blocked */ }
-}
-const keyRow = (spec) => `<div class="row conn-key" id="set-key-row">
-        <input id="set-key" type="password" autocomplete="off" spellcheck="false" placeholder="${spec.hint}" aria-label="${spec.label}">
-        <button id="set-key-save">Save</button>
-      </div>`;
-const foldSec = (id, title, inner) => `<details class="set-fold" data-fold="${id}"${folded().includes(id) ? "" : " open"}>
-      <summary><span>${title}</span><i data-lucide="chevron-down"></i></summary>
-      ${inner}
-    </details>`;
-const unlinkAll = `<div class="conn-foot"><button class="quiet sm" id="set-unlink-all">Unlink all</button></div>`;
 
 // Unlinking is a preference kept in settings; nothing is signed out and no key is deleted.
 async function setUnlinked(list) {
@@ -3193,28 +3050,7 @@ async function setUnlinked(list) {
   renderRail();
   return s;
 }
-const unlinkedNow = async () => (await api("/settings")).unlinked || [];
 
-// Settings > Theme: the mode, then the colour scheme; Custom shows its three picks.
-function themeBody(theme) {
-  const sh = window.BenchShell, scheme = sh?.scheme() || "", picks = sh?.custom() || {};
-  const chip = (attr, v, l, on) => `<button class="chip ${on ? "on" : ""}" role="radio" aria-checked="${on}" ${attr}="${v}">${l}</button>`;
-  return `<section class="set-sec">
-      <h3>Mode</h3>
-      <div class="row" role="radiogroup" aria-label="Mode">
-        ${[["", "Match system"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => chip("data-theme-pick", v, l, theme === v)).join("")}
-      </div>
-    </section>
-    <section class="set-sec">
-      <h3>Colours</h3>
-      <div class="row" role="radiogroup" aria-label="Colours">
-        ${(sh?.schemes || []).map(([v, l]) => chip("data-scheme-pick", v, l, scheme === v)).join("")}
-      </div>
-      ${scheme === "custom" ? `<div class="set-colours">
-        ${[["bg", "Background"], ["fg", "Text"], ["accent", "Accent"]].map(([k, l]) => `<label><input type="color" data-custom="${k}" value="${esc(picks[k] || "")}"><span>${l}</span></label>`).join("")}
-      </div>` : ""}
-    </section>`;
-}
 function wireTheme() {
   const body = $("#modal-body"), sh = window.BenchShell;
   body.querySelectorAll("[data-theme-pick]").forEach(b => b.onclick = () => { sh?.setTheme(b.dataset.themePick); openSettings(); });
@@ -3229,13 +3065,14 @@ async function openSettings() {
   if (KEY_EDIT && keys[KEY_EDIT]) KEY_EDIT = "";
   const spec = KEY_SPEC[KEY_EDIT];
   const keyIn = (sec) => spec && (KEY_EDIT === "zotero" ? "conn" : "ai") === sec ? keyRow(spec) : "";
-  const tabs = [["connections", "Connections"], ["theme", "Theme"]];
+  const tabs = [["connections", "Connections"], ["features", "Lab features"], ["theme", "Theme"]];
   const body = {
     connections: `${foldSec("conn", "Connections", `<div class="conn-list" id="set-conn">${CONN_ROWS.map(([id, icon, name]) => connRow(id, icon, name)).join("")}</div>${keyIn("conn")}`)}
     ${foldSec("ai", "AI", `<div class="conn-list" id="set-ai" role="radiogroup" aria-label="Model">${AI_ROWS.map(([id, icon, name]) => aiRow(id, icon, name)).join("")}</div>${keyIn("ai")}`)}
-    ${foldSec("other", "Other", `<div class="conn-list" id="set-other">${connRow("voice", "mic", "Transcription")}</div>`)}
+    ${foldSec("voice", "Transcription", voiceRows(TSTATUS.size_mb || 574))}
     ${unlinkAll}
     <div class="err" id="set-err"></div>`,
+    features: featuresBody(),
     theme: themeBody(theme),
   };
   $("#modal-body").innerHTML = `<h2>Settings</h2>
@@ -3245,6 +3082,7 @@ async function openSettings() {
   window.BenchShell?.paintIcons($("#modal-body"));
   $("#modal-body").querySelectorAll("[data-set-tab]").forEach(b => b.onclick = () => { SET_TAB = b.dataset.setTab; KEY_EDIT = ""; openSettings(); });
   if (SET_TAB === "theme") return wireTheme();
+  if (SET_TAB === "features") return wireFeatures($("#modal-body"));
   $("#modal-body").querySelectorAll("[data-fold]").forEach(d => d.ontoggle = () => setFolded(d.dataset.fold, !d.open));
   const all = $("#set-unlink-all");
   const list = await unlinkedNow();
@@ -3256,33 +3094,6 @@ async function openSettings() {
   paintConnections();
 }
 
-// One row's state and its control. act is one of ACTS or empty, so every row lines up; an
-// array of acts gives two buttons and returns both.
-const ACTS = {
-  unlink: "Unlink", link: "Link", add: "Add", addkey: "Add key", signin: "Sign in", signout: "Sign out",
-  remove: "Remove", copy: "Copy", turnon: "Turn on", cancel: "Cancel", download: "Download", setup: "Set up",
-};
-const QUIET_ACTS = ["unlink", "signout", "remove", "cancel"];
-function connState(id, html, act = "") {
-  const row = document.querySelector(`[data-conn="${id}"]`);
-  if (!row) return null;
-  row.querySelector(".conn-state").innerHTML = html;
-  const acts = [act].flat().filter(a => ACTS[a]);
-  row.querySelector(".conn-act").innerHTML = acts.map(a => `<button class="${QUIET_ACTS.includes(a) ? "quiet" : "ghost"} sm">${ACTS[a]}</button>`).join("");
-  syncActs();
-  const btns = [...row.querySelectorAll(".conn-act button")];
-  return Array.isArray(act) ? btns : btns[0] || null;
-}
-// When any row holds two buttons, every list widens its button column, so all three sections line up.
-function syncActs() {
-  const lists = document.querySelectorAll("#modal-body .conn-list");
-  const two = [...lists].some(l => [...l.querySelectorAll(".conn-act")].some(a => a.children.length > 1));
-  lists.forEach(l => l.classList.toggle("two-act", two));
-}
-const connOk = (t) => `<span class="conn-ok">${t}</span>`, connOff = (t) => `<span class="conn-off">${t}</span>`;
-const connWait = (t) => `<span class="conn-off">${SPIN} ${t}</span>`;
-const settingsOpen = () => modal.open && !!$("#set-conn");
-function setErr(t = "") { const err = $("#set-err"); if (err) err.textContent = t; }
 // Wires a row's Unlink or Link button to the unlinked list, then repaints the tab.
 function connToggle(btn, id, unlink) {
   if (!btn) return;
@@ -3384,34 +3195,6 @@ function paintKeyRow(kind, key) {
   syncActs();
 }
 
-// Signing in happens in the browser; the row polls until the account reports signed in, for
-// up to three minutes. LOGIN holds each wait's deadline, so a newer wait or a sign-out ends it.
-const LOGIN = {};
-function waitFor(id, done, repaint, ms = 180_000) {
-  const until = Date.now() + ms;
-  LOGIN[id] = until;
-  const poll = async () => {
-    if (LOGIN[id] !== until) return;
-    const ok = await done();
-    if (LOGIN[id] !== until) return;
-    if (!ok && Date.now() < until) return setTimeout(poll, 2000);
-    delete LOGIN[id];
-    if (settingsOpen()) repaint();
-  };
-  setTimeout(poll, 2000);
-}
-// A quiet sign-out: the row waits, then shows whatever the account now says.
-function wireSignOut(btn, id, out, repaint) {
-  if (!btn) return;
-  btn.onclick = async () => {
-    setErr();
-    btn.disabled = true;
-    connState(id, connWait(""));
-    try { await out(); } catch (e) { setErr(e.detail || e.message); }
-    if (settingsOpen()) repaint();
-  };
-}
-
 // Claude and ChatGPT plans sign in through their own CLI, which opens the browser. Both
 // sign-ins are Benchcraft's own (see llm.ACCOUNTS), so Sign out leaves the rest of the computer signed in.
 async function paintPlan(id) {
@@ -3445,65 +3228,10 @@ function waitForPlan(id) {
   }, () => paintPlan(id));
 }
 
-// Google: Benchcraft's own sign-in for Calendar and Gmail. The server opens Google's page.
-async function paintGoogle() {
-  if (LOGIN.google) return connState("google", connWait("Waiting for browser"));
-  const st = await platform.google.status();
-  if (LOGIN.google) return;
-  if (st && !st.configured) {
-    const b = connState("google", connOff("Not set up"), "setup");
-    if (b) b.onclick = googleSetup;
-    return;
-  }
-  if (!st) return connState("google", connOff("Not set up"));
-  if (st.connected) {
-    const scopes = (st.scopes || []).join(" ");
-    const what = [/calendar/.test(scopes) && "Calendar", /gmail|mail\.google/.test(scopes) && "Gmail"].filter(Boolean).join(", ") || "Connected";
-    return wireSignOut(connState("google", connOk(what), "signout"), "google", platform.google.logout, paintGoogle);
-  }
-  const b = connState("google", connOff("Not signed in"), "signin");
-  if (b) b.onclick = async () => {
-    setErr();
-    connState("google", connWait("Waiting for browser"));
-    try { await platform.google.login(); } catch (e) {
-      if (e.code !== "not_configured") setErr(e.detail || e.message);
-      return paintGoogle();
-    }
-    waitFor("google", async () => !!(await platform.google.status())?.connected, paintGoogle);
-  };
-}
-
-// No Google client on this computer: the steps to make one, then the downloaded JSON is handed
-// to the server, which checks and keeps it. The row then offers Sign in.
-function googleSetup() {
-  const dlg = $("#gsetup"), file = $("#gs-file"), err = $("#gs-err"), choose = $("#gs-choose");
-  err.textContent = "";
-  choose.disabled = false;
-  file.value = "";
-  $("#gs-cancel").onclick = () => dlg.close();
-  choose.onclick = () => file.click();
-  file.onchange = async () => {
-    const f = file.files[0];
-    if (!f) return;
-    err.textContent = "";
-    choose.disabled = true;
-    try {
-      await platform.google.setClient(await f.text());
-      dlg.close();
-      if (settingsOpen()) paintGoogle();
-    } catch (e) {
-      err.textContent = e.detail || e.message;
-    }
-    choose.disabled = false;
-    file.value = "";
-  };
-  dlg.showModal();
-}
-
 // GitHub: signed in through Benchcraft (a device code typed on github.com), or through `gh`.
 // A server without the sign-in endpoint still shows `gh`, as before.
 async function paintGithub() {
-  if (platform.isUnlinked("github")) return connToggle(connState("github", connOff("Unlinked"), "link"), "github", false);
+  if (platform.isUnlinked("github")) return connToggle(connState("github", connOff("Not connected"), "link"), "github", false);
   const st = await platform.github.status();
   if (!st) {
     return api("/github/repos").then(() => connToggle(connState("github", connOk("Connected"), "unlink"), "github", true))
@@ -3540,7 +3268,7 @@ async function loadZotero() {
 }
 const HERE = /Mac/.test(navigator.platform || navigator.userAgent) ? "On this Mac" : "On this computer";
 async function paintZotero() {
-  if (platform.isUnlinked("zotero")) return connToggle(connState("zotero", connOff("Unlinked"), "link"), "zotero", false);
+  if (platform.isUnlinked("zotero")) return connToggle(connState("zotero", connOff("Not connected"), "link"), "zotero", false);
   try { ZSTATUS = await api("/zotero/status"); } catch { ZSTATUS = { ready: false }; }
   if (ZSTATUS.ready && ZSTATUS.via === "web") {
     const rm = connState("zotero", connOk("Connected"), "remove");
@@ -3557,38 +3285,74 @@ async function paintZotero() {
   if (add) add.onclick = () => { KEY_EDIT = "zotero"; openSettings(); };
 }
 
-// Transcription: off until the model is downloaded, which the page asks about first.
-let VOICE_ASK = false;
+// Transcription: off until the model is downloaded. The row shows the model and its real size, the
+// download's progress, and a failed download's reason in place of that line.
 async function paintVoice() {
   TSTATUS = await api("/transcription/status");
   if (!settingsOpen()) return;
-  if (TSTATUS.ready) { VOICE_ASK = false; return connState("voice", connOk("On")); }
+  const mb = TSTATUS.size_mb || 574;
+  connSub("voice", modelLine(mb));
+  // Downloaded: there is nothing to turn off, so the row shows the model and no state word.
+  if (TSTATUS.ready) return connState("voice", "");
   if (TSTATUS.downloading || TSTATUS.installing) {
-    const pct = TSTATUS.downloading && typeof TSTATUS.progress === "number" ? `${Math.round(TSTATUS.progress * 100)}%` : "";
+    const pct = TSTATUS.downloading && typeof TSTATUS.progress === "number" ? `<span class="mono">${Math.round(TSTATUS.progress * 100)}%</span>` : "";
     const stop = connState("voice", connWait(pct), TSTATUS.downloading ? "cancel" : "");
     if (stop) stop.onclick = async () => {
       stop.disabled = true;
       try { await platform.transcription.cancel(); } catch (e) { setErr(e.detail || e.message); }
-      VOICE_ASK = false;
       paintVoice();
     };
     return setTimeout(() => settingsOpen() && paintVoice(), 1000);
   }
-  if (TSTATUS.install_error) setErr(TSTATUS.install_error);
-  if (VOICE_ASK) {
-    const [no, yes] = connState("voice", connOff(`${TSTATUS.size_mb || 150} MB`), ["cancel", "download"]);
-    no.onclick = () => { VOICE_ASK = false; paintVoice(); };
-    yes.onclick = async () => {
-      setErr();
-      no.disabled = yes.disabled = true;
-      try { await platform.transcription.turnOn(); } catch (e) { setErr(e.detail || e.message); }
-      VOICE_ASK = false;
-      paintVoice();
-    };
+  const start = async (btn) => {
+    setErr();
+    btn.disabled = true;
+    try { await platform.transcription.turnOn(); } catch (e) { setErr(e.detail || e.message); }
+    paintVoice();
+  };
+  // Something other than the model is missing here, so a download would not help.
+  const blocked = (TSTATUS.missing || []).some(m => !/^the Whisper model/.test(m));
+  if (TSTATUS.install_error) {
+    connSub("voice", esc(TSTATUS.install_error), true);
+    if (blocked) return connState("voice", connBad("Unavailable"));
+    const retry = connState("voice", connBad("Failed"), "retry");
+    if (retry) retry.onclick = () => start(retry);
     return;
   }
-  const on = connState("voice", connOff("Off"), "turnon");
-  if (on) on.onclick = () => { VOICE_ASK = true; paintVoice(); };
+  const dl = connState("voice", connOff("Off"), "download");
+  if (dl) { dl.className = "sm"; dl.onclick = () => start(dl); }
+}
+
+// The words the transcriber listens for, as refreshVocabulary builds them: the AI's picks, then
+// glossary terms, reagents and entry titles.
+async function transcriptionTerms() {
+  let gloss = [], shelf = [], saved = {};
+  try { gloss = (await api(`/projects/${PROJECT.id}/glossary`)).map(g => g.term); } catch { /* optional */ }
+  try { shelf = (await api(`/projects/${PROJECT.id}/reagents`)).map(r => r.name); } catch { /* optional */ }
+  try { saved = JSON.parse(localStorage.getItem(VTERMS_KEY) || "{}"); } catch { saved = {}; }
+  const seen = new Set(), out = [];
+  const add = (list, kind) => { for (const t of list) { const k = String(t || "").trim().toLowerCase(); if (k && !seen.has(k)) { seen.add(k); out.push({ t: String(t).trim(), kind }); } } };
+  add(AI ? saved.terms || [] : [], "ai");
+  add(gloss, "Glossary"); add(shelf, "Reagent"); add(LOG.map(e => e.title), "Entry");
+  return out;
+}
+async function paintTerms() {
+  const terms = await transcriptionTerms();
+  if (!settingsOpen()) return;
+  const view = connState("terms", `<span class="conn-n mono">${terms.length}</span>`, "view");
+  if (view) view.onclick = openTerms;
+}
+// Terms: the whole list on its own page, the AI's picks marked as the model's.
+async function openTerms() {
+  const terms = await transcriptionTerms();
+  $("#modal-body").innerHTML = `<div class="bn">
+    <div class="bn-head"><h2>Terms</h2><button class="ghost sm" id="terms-back" data-crumb-back>Settings</button></div>
+    ${terms.length ? `<div class="bn-list">${terms.map(x => `<div class="bn-row terms-row"><span class="bn-name"><span>${esc(x.t)}</span></span>
+      <span class="terms-kind${x.kind === "ai" ? " ai" : ""}">${x.kind === "ai" ? "Suggested" : x.kind}</span></div>`).join("")}</div>`
+      : `<p class="small muted">No terms yet.</p>`}
+  </div>`;
+  if (!modal.open) modal.showModal();
+  $("#terms-back").onclick = openSettings;
 }
 
 function paintConnections() {
@@ -3596,33 +3360,41 @@ function paintConnections() {
   paintGithub();
   paintZotero();
   paintVoice();
+  paintTerms();
 }
 $("#btn-settings").onclick = openSettings;
 
 // Everything above, reachable from the command palette (DESIGN.md: keyboard first, never keyboard only).
 const click = (id) => () => $(id).click();
 const onEntry = () => PAGE === "notebook" && !!EXP;
+const onFolder = () => PAGE === "log" && typeof LOGVIEW === "number";
 const COMMANDS = [
     { id: "go.today", title: "Go to Today", group: "Go to", icon: "sun", keys: ["G", "T"], seq: "gt", run: () => setPage("today") },
-    { id: "go.notebook", title: "Go to Notebook", group: "Go to", icon: "book-open", keys: ["G", "N"], seq: "gn", run: () => setPage("notebook") },
+    { id: "go.log", title: "Go to Research log", group: "Go to", icon: "book-open", keys: ["G", "N"], seq: "gn", keywords: "notebook entries all", run: () => openLog("all") },
+    { id: "go.unfiled", title: "Go to Unfiled", group: "Go to", icon: "inbox", keywords: "file folder suggest", when: () => LOG.length > 0, run: () => openLog("unfiled") },
     { id: "go.todo", title: "Go to To-do", group: "Go to", icon: "list-todo", keys: ["G", "D"], seq: "gd", run: () => setPage("todo") },
     { id: "go.voice", title: "Go to Capture", group: "Go to", icon: "mic", keys: ["G", "V"], seq: "gv", run: () => setPage("voice") },
     { id: "voice.record", title: "Start or stop recording", group: "Capture", icon: "mic", keys: ["R"], key: "r", keywords: "voice memo dictate", keepPage: true, run: toggleRecording },
-    { id: "entry.new", title: "New entry", group: "Notebook", icon: "plus", keys: ["C"], key: "c", keywords: "create experiment",
-      run: async () => { if (PAGE !== "notebook") await setPage("notebook"); renderNewExperiment(); } },
-    { id: "folder.new", title: "New folder", group: "Notebook", icon: "folder-plus", keywords: "protocol", run: click("#btn-folder") },
-    { id: "entry.history", title: "History of this entry", group: "Notebook", icon: "history", when: onEntry, run: openHistory },
-    { id: "entry.pen", title: "Draw with the pen", group: "Notebook", icon: "pen-line", keywords: "ink sketch", when: onEntry, run: click("#btn-pen") },
+    { id: "entry.new", title: "New entry", group: "Research log", icon: "plus", keys: ["C"], key: "c", keywords: "create experiment", run: () => newEntry() },
+    { id: "folder.new", title: "New folder", group: "Research log", icon: "folder-plus", keywords: "protocol", run: click("#btn-folder") },
+    { id: "folder.rename", title: "Rename this folder", group: "Research log", icon: "pencil", when: onFolder, keepPage: true, run: () => renameFolder(LOGVIEW) },
+    { id: "folder.remove", title: "Remove this folder", group: "Research log", icon: "folder-minus", when: onFolder, keepPage: true, run: () => confirmRemoveFolder(LOGVIEW) },
+    { id: "entry.history", title: "History of this entry", group: "Research log", icon: "history", when: onEntry, run: openHistory },
+    { id: "entry.pen", title: "Draw with the pen", group: "Research log", icon: "pen-line", keywords: "ink sketch", when: onEntry, run: click("#btn-pen") },
+    { id: "entry.delete", title: "Delete this entry", group: "Research log", icon: "trash-2", when: onEntry, run: () => confirmDeleteExperiment(EXP.id) },
     { id: "tool.calc", title: "Calculator", group: "Tools", icon: "calculator", keywords: "molarity dilution", keepPage: true, run: click("#btn-calc") },
-    { id: "tool.bench", title: "Bench", group: "Tools", icon: "test-tubes", keywords: "reagents shelf stock", keepPage: true, run: click("#btn-bench") },
-    { id: "tool.freezer", title: "Freezer", group: "Tools", icon: "snowflake", keywords: "boxes samples", keepPage: true, run: click("#btn-freezer") },
-    { id: "tool.lab", title: "Lab", group: "Tools", icon: "microscope", keywords: "bookings admin labels", keepPage: true, run: click("#btn-lab") },
-    { id: "tool.claims", title: "Claims", group: "Tools", icon: "shield-check", keepPage: true, run: click("#btn-claims") },
+    { id: "tool.bench", title: "Bench", group: "Tools", icon: "test-tubes", keywords: "reagents shelf stock", feature: "bench", keepPage: true, run: click("#btn-bench") },
+    { id: "tool.freezer", title: "Freezer", group: "Tools", icon: "snowflake", keywords: "boxes samples", feature: "freezer", keepPage: true, run: click("#btn-freezer") },
+    { id: "tool.lab", title: "Lab", group: "Tools", icon: "microscope", keywords: "admin labels training", keepPage: true, run: click("#btn-lab") },
+    { id: "tool.bookings", title: "Bookings", group: "Tools", icon: "calendar-check", keywords: "hood equipment book", feature: "bookings", keepPage: true, run: () => openLab(PROJECT.id, null, "bookings", LAB_NAV) },
+    { id: "tool.map", title: "Decisions", group: "Tools", icon: "git-fork", keys: ["G", "M"], seq: "gm", keywords: "decision map claims questions challenges owed graph tree runs branches", keepPage: true, run: openDecisionMap },
     { id: "tool.brief", title: "Supervisor brief", group: "Tools", icon: "file-text", when: () => AI, keepPage: true, run: click("#btn-brief") },
     { id: "tool.week", title: "Week", group: "Tools", icon: "calendar-range", keywords: "summary friday", keepPage: true, run: click("#btn-week") },
     { id: "tool.slides", title: "Slides", group: "Tools", icon: "presentation", keywords: "deck lab meeting", keepPage: true, run: click("#btn-slides") },
-    { id: "tool.graph", title: "Graph", group: "Tools", icon: "git-fork", keywords: "decision tree map", keepPage: true, run: click("#btn-graph") },
     { id: "settings", title: "Settings", group: "Settings", icon: "settings", keywords: "api key theme appearance", keepPage: true, run: click("#btn-settings") },
+    { id: "settings.features", title: "Lab features", group: "Settings", icon: "toggle-right", keywords: "bench freezer bookings ordering turn off", keepPage: true,
+      run: () => { SET_TAB = "features"; $("#btn-settings").click(); } },
+    { id: "settings.terms", title: "Transcription terms", group: "Settings", icon: "book-a", keywords: "vocabulary words glossary voice", keepPage: true, run: () => { $("#btn-settings").click(); openTerms(); } },
     { id: "ai.toggle", title: "Turn agentic assistance on or off", group: "Settings", icon: "bot", keepPage: true, run: click("#btn-ai") },
 ];
 window.BenchShell?.init({
@@ -3636,8 +3408,9 @@ window.BenchShell?.init({
     }));
     const seen = new Set(entries.map(e => e.title));
     const res = await api(`/projects/${PROJECT.id}/search?q=${encodeURIComponent(q)}`);
-    const found = res.filter(r => !(r.experiment_id && seen.has(r.title))).slice(0, 12).map(r => ({
-      group: "In the notebook", title: r.title, sub: `${r.kind} · ${r.snippet || ""}`, icon: "text-search",
+    const off = (t) => (t === "bench" || t === "freezer") && !window.BenchShell?.feature(t);
+    const found = res.filter(r => !(r.experiment_id && seen.has(r.title)) && !off(r.tool)).slice(0, 12).map(r => ({
+      group: r.experiment_id ? "Entries" : "Search", title: r.title, sub: `${r.kind} · ${r.snippet || ""}`, icon: "text-search",
       run: async () => {
         if (r.experiment_id) { await setPage("notebook"); await openExperiment(r.experiment_id); return; }
         if (r.tool === "bench") return openBench();

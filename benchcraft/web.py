@@ -19,7 +19,7 @@ import anthropic
 from fastapi import APIRouter, File, Header, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import db, helper, llm, transcribe, zotero
 
@@ -135,7 +135,8 @@ def delete_asset(aid: str):
 
 class SampleIn(BaseModel):
     prompt: str
-    json: bool = True
+    # Sent as "json"; named otherwise here because BaseModel has a json() of its own.
+    want_json: bool = Field(True, alias="json")
 
 
 def _fail(code: str, detail: str, status: int = 502):
@@ -250,7 +251,7 @@ def sample(body: SampleIn, x_anthropic_key: str | None = Header(default=None),
         _fail("prompt_too_large", "This is too much to send at once. Nothing was saved.", 413)
     source = _source(x_ai_source)
     try:
-        text = llm.complete(body.prompt, want_json=body.json, api_key=x_anthropic_key,
+        text = llm.complete(body.prompt, want_json=body.want_json, api_key=x_anthropic_key,
                             source=source, openai_key=x_openai_key)
     except llm.Refused:
         _fail("refused", "The model declined to answer this request. Nothing was saved.")
@@ -260,7 +261,7 @@ def sample(body: SampleIn, x_anthropic_key: str | None = Header(default=None),
         _fail("bad_key", str(e) or "That OpenAI API key was rejected. Check it and try again.", 401)
     except RuntimeError as e:
         _fail("model_error", llm._scrub(str(e)))
-    if not body.json:
+    if not body.want_json:
         return {"text": text}
     try:
         return {"json": llm.json_from_text(text)}

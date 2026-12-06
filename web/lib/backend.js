@@ -1186,8 +1186,10 @@ route("POST", "/decks/{id}/to_drive", async ({ id }, b) => {
 
 const CAL = "Google Calendar";
 const localIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T00:00:00`;
+// False once this server has said it has no Google Calendar (a 404), so it is not asked again.
+let calHere = true;
 async function cal(tool, args) {
-  const m = await platform.use("mcp");
+  const m = calHere && await platform.use("mcp");
   if (!m) fail("not_connected");
   try {
     const r = await m.callTool(CAL, tool, args);
@@ -1195,6 +1197,7 @@ async function cal(tool, args) {
   } catch (e) {
     if (e instanceof HttpError) throw e;
     if (e.code === "server_not_connected") fail("not_connected");
+    if (e.code === "unknown_tool" || e.code === "http_404") { calHere = false; fail("not_connected"); }
     if (e.code === "not_granted") fail("not_granted");
     fail(`Google Calendar said no (${e.code || e.message}).`);
   }
@@ -1626,6 +1629,8 @@ export async function importOldNotebook(dump, { example = false } = {}) {
   const strip = (r, ...drop) => { const o = { ...r }; for (const k of ["id", ...drop]) delete o[k]; return o; };
   const parse = (v, d) => { try { return v ? JSON.parse(v) : d; } catch { return d; } };
 
+  // The example is dated relative to `as_of`; move it so that day is today and the week has content.
+  if (example && dump.as_of) dump = shiftDates(dump, Math.round((Date.parse(now().slice(0, 10)) - Date.parse(dump.as_of)) / 86400000));
   const empty = all("project").find((p) => ![...all("experiment"), ...all("folder"), ...all("reagent")].some((e) => e.project_id === p.id));
   for (const p of rows("projects")) {
     const mark = example ? { example: true, name: `Example: ${p.name}` } : { imported: true };
@@ -1647,7 +1652,7 @@ export async function importOldNotebook(dump, { example = false } = {}) {
   for (const r of rows("reagents")) set("reagents", r.id, (await ins("reagent", { ...strip(r), project_id: to("projects", r.project_id) })).id);
   for (const c of rows("reagent_components")) await ins("reagent_component", { ...strip(c), reagent_id: to("reagents", c.reagent_id), source_reagent_id: to("reagents", c.source_reagent_id) });
   for (const u of rows("reagent_uses")) await ins("reagent_use", { ...strip(u), reagent_id: to("reagents", u.reagent_id), experiment_id: to("experiments", u.experiment_id) });
-  for (const d of rows("datasets")) await ins("dataset", { ...strip(d, "stored_path", "columns_json"), project_id: to("projects", d.project_id), experiment_id: to("experiments", d.experiment_id), columns: parse(d.columns_json, []), asset_id: null });
+  for (const d of rows("datasets")) set("datasets", d.id, (await ins("dataset", { ...strip(d, "stored_path", "columns_json"), project_id: to("projects", d.project_id), experiment_id: to("experiments", d.experiment_id), columns: parse(d.columns_json, []), asset_id: null })).id);
   for (const g of rows("glossary")) await upsertGlossary(to("projects", g.project_id), g.term, g.plain, g.source, false);
   for (const c of rows("connectors")) set("connectors", c.id, (await ins("connector", { ...strip(c), project_id: to("projects", c.project_id) })).id);
   for (const cc of rows("connector_calls")) await ins("connector_call", { ...strip(cc), connector_id: to("connectors", cc.connector_id), experiment_id: to("experiments", cc.experiment_id) });
@@ -1657,23 +1662,73 @@ export async function importOldNotebook(dump, { example = false } = {}) {
   for (const n of rows("paper_notes")) await ins("paper_note", { ...strip(n), zotero_key: key(n.zotero_key) });
   for (const x of rows("experiment_papers")) await ins("experiment_paper", { ...strip(x), experiment_id: to("experiments", x.experiment_id), zotero_key: key(x.zotero_key) });
 
+  // Records beyond the notebook: bench, freezer, lab, to-do. Older exports have none of these.
+  const pid = (r) => ({ project_id: to("projects", r.project_id) });
+  const eid = (r) => ({ experiment_id: to("experiments", r.experiment_id) });
+  for (const r of rows("purposes")) await ins("purpose", { ...strip(r), ...pid(r) });
+  for (const r of rows("advice")) await ins("advice", { ...strip(r), ...eid(r) });
+  for (const r of rows("storages")) set("storages", r.id, (await ins("storage", { ...strip(r), ...pid(r) })).id);
+  for (const r of rows("boxes")) set("boxes", r.id, (await ins("box", { ...strip(r), storage_id: to("storages", r.storage_id) })).id);
+  for (const r of rows("cell_lines")) set("cell_lines", r.id, (await ins("cell_line", { ...strip(r, "parent_id"), ...pid(r), parent_id: null })).id);
+  for (const r of rows("cell_lines")) if (r.parent_id) await upd(get("cell_line", to("cell_lines", r.id)), { parent_id: to("cell_lines", r.parent_id) });
+  for (const r of rows("vials")) await ins("vial", { ...strip(r), box_id: to("boxes", r.box_id), cell_line_id: to("cell_lines", r.cell_line_id), reagent_id: to("reagents", r.reagent_id), removed_for: to("experiments", r.removed_for) });
+  for (const r of rows("line_events")) await ins("line_event", { ...strip(r), cell_line_id: to("cell_lines", r.cell_line_id), ...eid(r) });
+  for (const [t, kind] of [["trainings", "training"], ["rotas", "rota"], ["approvals", "approval"], ["contacts", "contact"], ["plans", "plan"]]) {
+    for (const r of rows(t)) await ins(kind, { ...strip(r), ...pid(r) });
+  }
+  for (const r of rows("bookings")) await ins("booking", { ...strip(r), ...pid(r), ...eid(r) });
+  for (const r of rows("checklists")) set("checklists", r.id, (await ins("checklist", { ...strip(r), ...pid(r) })).id);
+  for (const r of rows("check_logs")) await ins("check_log", { ...strip(r), checklist_id: to("checklists", r.checklist_id) });
+  for (const r of rows("questions")) set("questions", r.id, (await ins("question", { ...strip(r), ...pid(r) })).id);
+  for (const r of rows("todos")) await ins("todo", { ...strip(r), ...eid(r) });
+  if (rows("todo_notes").length && !all("todo_notes").length) await ins("todo_notes", strip(rows("todo_notes")[0]));
+  const REST = { reading: "commitments", dataset: "datasets", note: "notes" };
+
   // Locked records join the chain in the order they were originally made.
   const chained = [
     ...rows("commitments").map((r) => ["commitment", r.locked_at, r]),
     ...rows("challenges").map((r) => ["challenge", r.created_at, r]),
     ...rows("responses").map((r) => ["response", r.created_at, r]),
     ...rows("resolutions").map((r) => ["resolution", r.created_at, r]),
+    ...rows("claim_events").map((r) => ["claim_event", r.created_at, r]),
   ].sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+  // A claim is made just before its first event, so it can point at readings already in the chain.
+  const claimFor = async (old) => {
+    if (to("claims", old) != null) return to("claims", old);
+    const c = rows("claims").find((x) => x.id === old);
+    if (!c) return null;
+    const rests_on = (c.rests_on || []).map((x) => ({ ...x, id: String(REST[x.k] ? to(REST[x.k], Number(x.id)) ?? x.id : x.id) }));
+    const n = await ins("claim", { ...strip(c), ...pid(c), ...eid(c), question_id: to("questions", c.question_id), rests_on });
+    set("claims", c.id, n.id);
+    return n.id;
+  };
   for (const [kind, , r] of chained) {
     let f;
     if (kind === "commitment") f = { ...strip(r), experiment_id: to("experiments", r.experiment_id) };
     if (kind === "challenge") f = { ...strip(r, "blind_json", "divergence_json"), commitment_id: to("commitments", r.commitment_id), blind: parse(r.blind_json, {}), divergence: parse(r.divergence_json, null) };
     if (kind === "response") f = { ...strip(r), challenge_id: to("challenges", r.challenge_id) };
     if (kind === "resolution") f = { ...strip(r), commitment_id: to("commitments", r.commitment_id) };
+    if (kind === "claim_event") f = { ...strip(r), claim_id: await claimFor(r.claim_id), ...(r.answers != null ? { answers: to("claim_events", r.answers) } : {}) };
     const n = await insChained(kind, { ...f, imported: true });
     set(kind + "s", r.id, n.id);
   }
+  for (const c of rows("claims")) await claimFor(c.id);
   return { experiments: rows("experiments").length, folders: rows("folders").length, papers_without_files: rows("uploaded_papers").length + rows("datasets").length };
+}
+
+// Moves every date in an export by whole days, keeping the time of day.
+const DATED = /^\d{4}-\d{2}-\d{2}/;
+function shiftDates(dump, days) {
+  if (!days) return dump;
+  const move = (v) => {
+    const d = new Date(Date.parse(v.slice(0, 10) + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10);
+    return d + v.slice(10);
+  };
+  const out = {};
+  for (const [t, v] of Object.entries(dump)) {
+    out[t] = !Array.isArray(v) ? v : v.map((r) => Object.fromEntries(Object.entries(r).map(([k, x]) => [k, typeof x === "string" && DATED.test(x) && !k.endsWith("_json") ? move(x) : x])));
+  }
+  return out;
 }
 
 // Test hook: a second opinion stored as if the model had answered.

@@ -223,3 +223,105 @@ export function standing(recs, projectId) {
     owed,
   };
 }
+
+// ---------- decision map: runs as a tree, with claims and open questions placed on them ----------
+
+const VERDICTS = new Set(["held", "partly", "overturned"]);
+
+// Which run a rests_on item came from, given the runs as /projects/{pid}/experiments returns them.
+function runOfEvidence(experiments, r) {
+  const has = (list, f = "id") => (list || []).some((x) => String(x[f]) === String(r.id));
+  const hit = (e) => ({
+    note: () => has(e.notes), dataset: () => has(e.datasets), figure: () => has(e.figures),
+    reading: () => has(e.commitments), advice: () => has(e.advice), paper: () => has(e.papers, "zotero_key"),
+  }[r.k] || (() => false))();
+  return experiments.filter(hit).map((e) => e.id);
+}
+
+// The decision map, built in the page from the existing routes: experiments (with parent links,
+// folders and readings), folders, claims and questions. "Ended" is derived: an outcome and no
+// child runs. A question no live claim answers sits at the root.
+export function decisionMap({ experiments = [], folders = [], claims = [], questions = [] }, hereId = null) {
+  const folderName = new Map(folders.map((f) => [f.id, f.name]));
+  const ids = new Set(experiments.map((e) => e.id));
+  const sorted = [...experiments].sort(byTime("created_at"));
+  const kids = new Map(sorted.map((e) => [e.id, []]));
+  for (const e of sorted) if (e.parent_experiment_id && ids.has(e.parent_experiment_id)) kids.get(e.parent_experiment_id).push(e.id);
+  const latest = (e) => [e.created_at, ...(e.notes || []).map((n) => n.created_at), ...(e.commitments || []).map((c) => c.locked_at)]
+    .filter(Boolean).sort().pop() || "";
+  const runs = sorted.map((e) => {
+    const last = (e.commitments || [])[(e.commitments || []).length - 1];
+    const v = last && last.resolution ? last.resolution.verdict : null;
+    const verdict = VERDICTS.has(v) ? v : null;
+    const children = kids.get(e.id);
+    return {
+      id: e.id, title: e.title, date: String(e.created_at || "").slice(0, 10), last: latest(e),
+      parent: e.parent_experiment_id && ids.has(e.parent_experiment_id) ? e.parent_experiment_id : null,
+      folder_id: e.folder_id || null, folder: e.folder_id ? folderName.get(e.folder_id) || "" : "",
+      verdict, read: !!last, children, ended: !!verdict && !children.length, claims: [], questions: [],
+    };
+  });
+  const byId = new Map(runs.map((r) => [r.id, r]));
+
+  const live = claims.filter((c) => c.status !== "withdrawn").sort(byTime("created_at"));
+  const placed = live.map((c, i) => {
+    const on = c.experiment_id && byId.has(c.experiment_id) ? [c.experiment_id]
+      : [...new Set((c.rests_on || []).flatMap((r) => runOfEvidence(experiments, r)))];
+    return { id: c.id, n: i + 1, text: c.text, basis: ["own", "relied", "agent"].includes(c.basis) ? c.basis : "own", relied_on: c.relied_on || "", question_id: c.question_id || null, runs: on };
+  });
+  for (const c of placed) for (const r of c.runs) byId.get(r).claims.push(c.n);
+
+  const openQs = questions.filter((q) => ["open", "pursuing"].includes(q.status || "open")).sort(byTime("created_at"));
+  const qs = openQs.map((q, i) => {
+    const on = [...new Set(placed.filter((c) => c.question_id === q.id).flatMap((c) => c.runs))];
+    return { id: q.id, n: i + 1, text: q.text, status: q.status || "open", runs: on, root: !on.length };
+  });
+  for (const q of qs) for (const r of q.runs) byId.get(r).questions.push(q.n);
+
+  // Folder pieces: runs in one folder that form one connected branch. A folder whose runs are
+  // not connected gives one piece per branch, each with the folder's name.
+  // A run's piece is its highest ancestor reached through parents in the same folder. Walking up
+  // the links keeps this right whatever order the runs were created in.
+  const pieceOf = new Map();
+  for (const r of runs) {
+    let top = r;
+    const seen = new Set([r.id]);
+    for (let p = top.parent && byId.get(top.parent); p && p.folder_id === r.folder_id && !seen.has(p.id); p = top.parent && byId.get(top.parent)) {
+      seen.add(p.id); top = p;
+    }
+    pieceOf.set(r.id, top.id);
+  }
+  const pieces = runs.filter((r) => pieceOf.get(r.id) === r.id).map((r) => ({
+    id: r.id, folder_id: r.folder_id, name: r.folder_id ? r.folder : "No folder",
+    parent: r.parent ? pieceOf.get(r.parent) : null, runs: runs.filter((x) => pieceOf.get(x.id) === r.id).map((x) => x.id),
+  }));
+  for (const p of pieces) {
+    const rs = p.runs.map((id) => byId.get(id));
+    p.verdicts = rs.map((x) => x.verdict);
+    p.ended = rs.every((x) => x.ended || x.children.some((k) => pieceOf.get(k) !== p.id));
+    p.from = rs[0].date; p.to = rs[rs.length - 1].date;
+  }
+
+  const here = hereId && byId.has(hereId) ? hereId
+    : runs.length ? [...runs].sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : b.id - a.id))[0].id : null;
+  return { runs, claims: placed, questions: qs, pieces, piece_of: Object.fromEntries(pieceOf), here };
+}
+
+// A tidy tree for a forest of {id, parent}: leaves take the next column in order, a parent sits
+// centred over its first and last child. Returns {pos: {id: {x, y}}, width, depth} in grid units.
+export function layoutTree(items) {
+  const kids = new Map(items.map((i) => [i.id, []]));
+  const roots = [];
+  for (const i of items) (i.parent != null && kids.has(i.parent) ? kids.get(i.parent) : roots).push(i.id);
+  const pos = {};
+  let next = 0, depth = 0;
+  const place = (id, y) => {
+    depth = Math.max(depth, y);
+    const ks = kids.get(id);
+    if (!ks.length) { pos[id] = { x: next++, y }; return; }
+    for (const k of ks) place(k, y + 1);
+    pos[id] = { x: (pos[ks[0]].x + pos[ks[ks.length - 1]].x) / 2, y };
+  };
+  for (const r of roots) place(r, 0);
+  return { pos, width: next, depth: items.length ? depth + 1 : 0 };
+}

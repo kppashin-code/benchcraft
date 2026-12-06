@@ -10,6 +10,8 @@ ALLOWED = {
     ".json": "table",
     ".png": "image", ".jpg": "image", ".jpeg": "image", ".tif": "image", ".tiff": "image",
     ".pdf": "document",
+    # Microscope files (Nikon, Zeiss, Leica): stored and listed, never previewed or profiled.
+    ".nd2": "microscopy", ".czi": "microscopy", ".lif": "microscopy",
 }
 
 MAX_BYTES = 60 * 1024 * 1024
