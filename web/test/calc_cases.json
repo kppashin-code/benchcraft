@@ -1,0 +1,926 @@
+[
+ {
+  "name": "hand-checked C1V1",
+  "kind": "dilution",
+  "args": {
+   "c1": 1,
+   "c1_unit": "M",
+   "c2": 100,
+   "c2_unit": "mM",
+   "v2": 50,
+   "v2_unit": "mL"
+  },
+  "expect": {
+   "formula": "C1 V1 = C2 V2",
+   "answer": "5 mL of stock, made up to 50 mL",
+   "steps": [
+    "V1 = C2 V2 / C1 = (100 mM x 50 mL) / 1 M",
+    "take 5 mL of stock",
+    "add 45 mL of diluent to reach 50 mL"
+   ],
+   "fold": 10
+  }
+ },
+ {
+  "name": "equal stock and target",
+  "kind": "dilution",
+  "args": {
+   "c1": 1,
+   "c1_unit": "M",
+   "c2": 1000,
+   "c2_unit": "mM",
+   "v2": 10,
+   "v2_unit": "mL"
+  },
+  "expect": {
+   "formula": "C1 V1 = C2 V2",
+   "answer": "10 mL of stock as it is; no dilution needed",
+   "steps": [
+    "V1 = C2 V2 / C1 = (1000 mM x 10 mL) / 1 M",
+    "the stock is already at the target concentration",
+    "take 10 mL of stock and add no diluent"
+   ],
+   "fold": 1
+  }
+ },
+ {
+  "name": "three-fold, 1 mL of stock not 1000 uL",
+  "kind": "dilution",
+  "args": {
+   "c1": 3,
+   "c1_unit": "mM",
+   "c2": 1,
+   "c2_unit": "mM",
+   "v2": 3,
+   "v2_unit": "mL"
+  },
+  "expect": {
+   "formula": "C1 V1 = C2 V2",
+   "answer": "1 mL of stock, made up to 3 mL",
+   "steps": [
+    "V1 = C2 V2 / C1 = (1 mM x 3 mL) / 3 mM",
+    "take 1 mL of stock",
+    "add 2 mL of diluent to reach 3 mL"
+   ],
+   "fold": 3
+  }
+ },
+ {
+  "name": "1 M to 1 pM in 1 uL: 0.000001 pL, not 0 nL",
+  "kind": "dilution",
+  "args": {
+   "c1": 1,
+   "c1_unit": "M",
+   "c2": 1,
+   "c2_unit": "pM",
+   "v2": 1,
+   "v2_unit": "uL"
+  },
+  "expect": {
+   "formula": "C1 V1 = C2 V2",
+   "answer": "0.000001 pL of stock, made up to 1 uL",
+   "steps": [
+    "V1 = C2 V2 / C1 = (1 pM x 1 uL) / 1 M",
+    "take 0.000001 pL of stock",
+    "add 1 uL of diluent to reach 1 uL"
+   ],
+   "fold": 1000000000000
+  }
+ },
+ {
+  "name": "1 uM to 1 pM in 1 uL: 1 pL of stock",
+  "kind": "dilution",
+  "args": {
+   "c1": 1,
+   "c1_unit": "uM",
+   "c2": 1,
+   "c2_unit": "pM",
+   "v2": 1,
+   "v2_unit": "uL"
+  },
+  "expect": {
+   "formula": "C1 V1 = C2 V2",
+   "answer": "1 pL of stock, made up to 1 uL",
+   "steps": [
+    "V1 = C2 V2 / C1 = (1 pM x 1 uL) / 1 uM",
+    "take 1 pL of stock",
+    "add 1 uL of diluent to reach 1 uL"
+   ],
+   "fold": 1000000
+  }
+ },
+ {
+  "name": "dilution, inputs as strings",
+  "kind": "dilution",
+  "args": {
+   "c1": "10",
+   "c1_unit": "mM",
+   "c2": " 2.5 ",
+   "c2_unit": "uM",
+   "v2": "1e3",
+   "v2_unit": "uL"
+  },
+  "expect": {
+   "formula": "C1 V1 = C2 V2",
+   "answer": "250 nL of stock, made up to 1000 uL",
+   "steps": [
+    "V1 = C2 V2 / C1 = (2.5 uM x 1000 uL) / 10 mM",
+    "take 250 nL of stock",
+    "add 999.75 uL of diluent to reach 1000 uL"
+   ],
+   "fold": 4000
+  }
+ },
+ {
+  "name": "target above stock",
+  "kind": "dilution",
+  "args": {
+   "c1": 1,
+   "c1_unit": "mM",
+   "c2": 1,
+   "c2_unit": "M",
+   "v2": 1,
+   "v2_unit": "mL"
+  },
+  "expect": {
+   "error": "The target is more concentrated than the stock. You cannot dilute up to it."
+  }
+ },
+ {
+  "name": "not a molar unit",
+  "kind": "dilution",
+  "args": {
+   "c1": 1,
+   "c1_unit": "mL",
+   "c2": 1,
+   "c2_unit": "mM",
+   "v2": 1,
+   "v2_unit": "mL"
+  },
+  "expect": {
+   "error": "'mL' is not a molar unit. Use one of M, mM, uM, nM, pM."
+  }
+ },
+ {
+  "name": "missing unit",
+  "kind": "dilution",
+  "args": {
+   "c1": 1,
+   "c2": 1,
+   "c2_unit": "mM",
+   "v2": 1,
+   "v2_unit": "mL"
+  },
+  "expect": {
+   "error": "'undefined' is not a molar unit. Use one of M, mM, uM, nM, pM."
+  }
+ },
+ {
+  "name": "blank volume",
+  "kind": "dilution",
+  "args": {
+   "c1": 1,
+   "c1_unit": "M",
+   "c2": 1,
+   "c2_unit": "mM",
+   "v2": "",
+   "v2_unit": "mL"
+  },
+  "expect": {
+   "error": "Enter the final volume."
+  }
+ },
+ {
+  "name": "negative stock",
+  "kind": "dilution",
+  "args": {
+   "c1": -1,
+   "c1_unit": "M",
+   "c2": 1,
+   "c2_unit": "mM",
+   "v2": 1,
+   "v2_unit": "mL"
+  },
+  "expect": {
+   "error": "The stock concentration must be above zero."
+  }
+ },
+ {
+  "name": "hand-checked molarity",
+  "kind": "molarity",
+  "args": {
+   "mw": 294.19,
+   "molarity": 100,
+   "m_unit": "mM",
+   "volume": 50,
+   "v_unit": "mL"
+  },
+  "expect": {
+   "formula": "mass = MW x M x V",
+   "answer": "1.471 g",
+   "steps": [
+    "mass = 294.19 g/mol x 100 mM x 50 mL",
+    "= 1.47095 g",
+    "= 1.471 g"
+   ]
+  }
+ },
+ {
+  "name": "NaCl 100 mM 50 mL",
+  "kind": "molarity",
+  "args": {
+   "mw": 58.44,
+   "molarity": 100,
+   "m_unit": "mM",
+   "volume": 50,
+   "v_unit": "mL"
+  },
+  "expect": {
+   "formula": "mass = MW x M x V",
+   "answer": "292.2 mg",
+   "steps": [
+    "mass = 58.44 g/mol x 100 mM x 50 mL",
+    "= 0.2922 g",
+    "= 292.2 mg"
+   ]
+  }
+ },
+ {
+  "name": "1 pM of MW 100 in 1 uL: 0.0001 pg, not 0 ng",
+  "kind": "molarity",
+  "args": {
+   "mw": 100,
+   "molarity": 1,
+   "m_unit": "pM",
+   "volume": 1,
+   "v_unit": "uL"
+  },
+  "expect": {
+   "formula": "mass = MW x M x V",
+   "answer": "0.0001 pg",
+   "steps": [
+    "mass = 100 g/mol x 1 pM x 1 uL",
+    "= 1e-16 g",
+    "= 0.0001 pg"
+   ]
+  }
+ },
+ {
+  "name": "1 pM of MW 1 in 1 nL: far below 1 pg, still not 0",
+  "kind": "molarity",
+  "args": {
+   "mw": 1,
+   "molarity": 1,
+   "m_unit": "pM",
+   "volume": 1,
+   "v_unit": "nL"
+  },
+  "expect": {
+   "formula": "mass = MW x M x V",
+   "answer": "1e-9 pg",
+   "steps": [
+    "mass = 1 g/mol x 1 pM x 1 nL",
+    "= 1e-21 g",
+    "= 1e-9 pg"
+   ]
+  }
+ },
+ {
+  "name": "more than a kilogram",
+  "kind": "molarity",
+  "args": {
+   "mw": 1000,
+   "molarity": 5,
+   "m_unit": "M",
+   "volume": 2,
+   "v_unit": "L"
+  },
+  "expect": {
+   "formula": "mass = MW x M x V",
+   "answer": "10 kg",
+   "steps": [
+    "mass = 1000 g/mol x 5 M x 2 L",
+    "= 10000 g",
+    "= 10 kg"
+   ]
+  }
+ },
+ {
+  "name": "mass too large to show",
+  "kind": "molarity",
+  "args": {
+   "mw": 10000000000,
+   "molarity": 1000000,
+   "m_unit": "M",
+   "volume": 1000,
+   "v_unit": "L"
+  },
+  "expect": {
+   "error": "Those inputs give an answer too large to show."
+  }
+ },
+ {
+  "name": "mass overflows",
+  "kind": "molarity",
+  "args": {
+   "mw": 1e+300,
+   "molarity": 1e+300,
+   "m_unit": "M",
+   "volume": 1,
+   "v_unit": "L"
+  },
+  "expect": {
+   "error": "Those inputs do not give a finite answer."
+  }
+ },
+ {
+  "name": "hand-checked 2% w/v",
+  "kind": "percent",
+  "args": {
+   "percent": 2,
+   "volume": 50,
+   "v_unit": "mL"
+  },
+  "expect": {
+   "formula": "w/v: 2% means 2 g per 100 mL",
+   "answer": "1 g in 50 mL",
+   "steps": [
+    "2 g per 100 mL x 50 mL / 100 = 1 g",
+    "= 1 g"
+   ]
+  }
+ },
+ {
+  "name": "70% v/v",
+  "kind": "percent",
+  "args": {
+   "percent": 70,
+   "volume": 100,
+   "v_unit": "mL",
+   "basis": "v/v"
+  },
+  "expect": {
+   "formula": "v/v: 70% means 70 mL per 100 mL",
+   "answer": "70 mL in 100 mL",
+   "steps": [
+    "70 mL per 100 mL x 100 mL / 100 = 70 mL",
+    "= 70 mL"
+   ]
+  }
+ },
+ {
+  "name": "0.001% w/v in 1 nL",
+  "kind": "percent",
+  "args": {
+   "percent": 0.001,
+   "volume": 1,
+   "v_unit": "nL"
+  },
+  "expect": {
+   "formula": "w/v: 0.001% means 0.001 g per 100 mL",
+   "answer": "10 pg in 1 nL",
+   "steps": [
+    "0.001 g per 100 mL x 0.000001 mL / 100 = 1e-11 g",
+    "= 10 pg"
+   ]
+  }
+ },
+ {
+  "name": "v/v above 100",
+  "kind": "percent",
+  "args": {
+   "percent": 120,
+   "volume": 1,
+   "v_unit": "mL",
+   "basis": "v/v"
+  },
+  "expect": {
+   "error": "A v/v percent cannot be above 100."
+  }
+ },
+ {
+  "name": "w/w is not offered",
+  "kind": "percent",
+  "args": {
+   "percent": 2,
+   "volume": 50,
+   "v_unit": "mL",
+   "basis": "w/w"
+  },
+  "expect": {
+   "error": "Use w/v or v/v."
+  }
+ },
+ {
+  "name": "serial 10-fold",
+  "kind": "serial",
+  "args": {
+   "start": 1,
+   "unit": "mM",
+   "fold": 10,
+   "steps": 3
+  },
+  "expect": {
+   "formula": "1 in 10 each step",
+   "answer": "1 uM at the last step",
+   "steps": [
+    "step 0: 1 mM",
+    "step 1: 100 uM",
+    "step 2: 10 uM",
+    "step 3: 1 uM"
+   ]
+  }
+ },
+ {
+  "name": "serial into femtomolar",
+  "kind": "serial",
+  "args": {
+   "start": 1,
+   "unit": "nM",
+   "fold": 10,
+   "steps": 8
+  },
+  "expect": {
+   "formula": "1 in 10 each step",
+   "answer": "0.01 fM at the last step",
+   "steps": [
+    "step 0: 1 nM",
+    "step 1: 100 pM",
+    "step 2: 10 pM",
+    "step 3: 1 pM",
+    "step 4: 100 fM",
+    "step 5: 10 fM",
+    "step 6: 1 fM",
+    "step 7: 0.1 fM",
+    "step 8: 0.01 fM"
+   ]
+  }
+ },
+ {
+  "name": "serial 3-fold, 12 steps",
+  "kind": "serial",
+  "args": {
+   "start": 10,
+   "unit": "uM",
+   "fold": 3,
+   "steps": 12
+  },
+  "expect": {
+   "formula": "1 in 3 each step",
+   "answer": "18.8168 pM at the last step",
+   "steps": [
+    "step 0: 10 uM",
+    "step 1: 3.3333 uM",
+    "step 2: 1.1111 uM",
+    "step 3: 370.3704 nM",
+    "step 4: 123.4568 nM",
+    "step 5: 41.1523 nM",
+    "step 6: 13.7174 nM",
+    "step 7: 4.5725 nM",
+    "step 8: 1.5242 nM",
+    "step 9: 508.0526 pM",
+    "step 10: 169.3509 pM",
+    "step 11: 56.4503 pM",
+    "step 12: 18.8168 pM"
+   ]
+  }
+ },
+ {
+  "name": "serial past fM keeps significant figures",
+  "kind": "serial",
+  "args": {
+   "start": 1,
+   "unit": "pM",
+   "fold": 100,
+   "steps": 5
+  },
+  "expect": {
+   "formula": "1 in 100 each step",
+   "answer": "1e-7 fM at the last step",
+   "steps": [
+    "step 0: 1 pM",
+    "step 1: 10 fM",
+    "step 2: 0.1 fM",
+    "step 3: 0.001 fM",
+    "step 4: 0.00001 fM",
+    "step 5: 1e-7 fM"
+   ]
+  }
+ },
+ {
+  "name": "serial, steps not whole",
+  "kind": "serial",
+  "args": {
+   "start": 1,
+   "unit": "mM",
+   "fold": 10,
+   "steps": 2.5
+  },
+  "expect": {
+   "error": "The number of steps must be a whole number."
+  }
+ },
+ {
+  "name": "serial, too many steps",
+  "kind": "serial",
+  "args": {
+   "start": 1,
+   "unit": "mM",
+   "fold": 10,
+   "steps": 25
+  },
+  "expect": {
+   "error": "The number of steps must be at most 24."
+  }
+ },
+ {
+  "name": "seeding 9.6 cm2",
+  "kind": "seeding",
+  "args": {
+   "density": 50000,
+   "area_or_volume": 9.6,
+   "unit": "cm2"
+  },
+  "expect": {
+   "formula": "cells = density x amount",
+   "answer": "480,000 cells",
+   "steps": [
+    "50,000 per cm2 x 9.6 cm2",
+    "= 480,000 cells"
+   ]
+  }
+ },
+ {
+  "name": "seeding, under one cell",
+  "kind": "seeding",
+  "args": {
+   "density": 0.1,
+   "area_or_volume": 3,
+   "unit": "mL"
+  },
+  "expect": {
+   "formula": "cells = density x amount",
+   "answer": "0.3 cells",
+   "steps": [
+    "0.1 per mL x 3 mL",
+    "= 0.3 cells"
+   ]
+  }
+ },
+ {
+  "name": "seeding, ties round up as in JavaScript",
+  "kind": "seeding",
+  "args": {
+   "density": 1234565,
+   "area_or_volume": 0.5,
+   "unit": "well"
+  },
+  "expect": {
+   "formula": "cells = density x amount",
+   "answer": "617,283 cells",
+   "steps": [
+    "1,234,565 per well x 0.5 well",
+    "= 617,283 cells"
+   ]
+  }
+ },
+ {
+  "name": "seeding overflows to infinity",
+  "kind": "seeding",
+  "args": {
+   "density": 1e+200,
+   "area_or_volume": 1e+200,
+   "unit": "cm2"
+  },
+  "expect": {
+   "error": "Those inputs do not give a finite answer."
+  }
+ },
+ {
+  "name": "seeding too large to show",
+  "kind": "seeding",
+  "args": {
+   "density": 10000000000,
+   "area_or_volume": 1000000,
+   "unit": "cm2"
+  },
+  "expect": {
+   "error": "Those inputs give an answer too large to show."
+  }
+ },
+ {
+  "name": "seeding, no unit",
+  "kind": "seeding",
+  "args": {
+   "density": 1000,
+   "area_or_volume": 2,
+   "unit": " "
+  },
+  "expect": {
+   "error": "Enter the unit name."
+  }
+ },
+ {
+  "name": "seed_plate 96 wells",
+  "kind": "seed_plate",
+  "args": {
+   "count": 1000000,
+   "want": 10000,
+   "wells": 96,
+   "well_ul": 100,
+   "extra": 10
+  },
+  "expect": {
+   "formula": "uL per well = cells wanted / (cells per mL) x 1000",
+   "steps": [
+    "uL of suspension per well = cells wanted / cells per mL x 1000",
+    "= 10,000 / 1,000,000 x 1000 = 10 uL",
+    "top up each well with 90 uL of medium to reach 100 uL",
+    "for 96 wells plus 10% spare (105.6 wells' worth), mix 1.056 mL of suspension with 9.504 mL of medium",
+    "then put 100 uL of the mix in each well; the mix holds 100,000 cells per mL",
+    "cells needed in all: 1,056,000"
+   ],
+   "answer": "10 uL of suspension per well, or 1.056 mL suspension + 9.504 mL medium as one mix"
+  }
+ },
+ {
+  "name": "seed_plate no well volume, no spare",
+  "kind": "seed_plate",
+  "args": {
+   "count": 200000,
+   "want": 5000,
+   "wells": 6,
+   "extra": 0
+  },
+  "expect": {
+   "formula": "uL per well = cells wanted / (cells per mL) x 1000",
+   "steps": [
+    "uL of suspension per well = cells wanted / cells per mL x 1000",
+    "= 5,000 / 200,000 x 1000 = 25 uL",
+    "for 6 wells: 150 uL of suspension",
+    "cells needed in all: 30,000"
+   ],
+   "answer": "25 uL of suspension per well"
+  }
+ },
+ {
+  "name": "seed_plate defaults",
+  "kind": "seed_plate",
+  "args": {
+   "count": 1000000,
+   "want": 10000
+  },
+  "expect": {
+   "formula": "uL per well = cells wanted / (cells per mL) x 1000",
+   "steps": [
+    "uL of suspension per well = cells wanted / cells per mL x 1000",
+    "= 10,000 / 1,000,000 x 1000 = 10 uL",
+    "for 1 well plus 10% spare (1.1 wells' worth): 11 uL of suspension",
+    "cells needed in all: 11,000"
+   ],
+   "answer": "10 uL of suspension per well"
+  }
+ },
+ {
+  "name": "seed_plate, sub-uL volumes",
+  "kind": "seed_plate",
+  "args": {
+   "count": 1000000000,
+   "want": 1,
+   "wells": 3,
+   "well_ul": 100
+  },
+  "expect": {
+   "formula": "uL per well = cells wanted / (cells per mL) x 1000",
+   "steps": [
+    "uL of suspension per well = cells wanted / cells per mL x 1000",
+    "= 1 / 1,000,000,000 x 1000 = 0.000001 uL",
+    "top up each well with 100 uL of medium to reach 100 uL",
+    "for 3 wells plus 10% spare (3.3 wells' worth), mix 3.3 pL of suspension with 330 uL of medium",
+    "then put 100 uL of the mix in each well; the mix holds 10 cells per mL",
+    "cells needed in all: 3"
+   ],
+   "answer": "0.000001 uL of suspension per well, or 3.3 pL suspension + 330 uL medium as one mix"
+  }
+ },
+ {
+  "name": "seed_plate, exactly fills the well",
+  "kind": "seed_plate",
+  "args": {
+   "count": 100000,
+   "want": 10000,
+   "wells": 2,
+   "well_ul": 100,
+   "extra": 0
+  },
+  "expect": {
+   "formula": "uL per well = cells wanted / (cells per mL) x 1000",
+   "steps": [
+    "uL of suspension per well = cells wanted / cells per mL x 1000",
+    "= 10,000 / 100,000 x 1000 = 100 uL",
+    "top up each well with 0 uL of medium to reach 100 uL",
+    "for 2 wells, mix 200 uL of suspension with 0 uL of medium",
+    "then put 100 uL of the mix in each well; the mix holds 100,000 cells per mL",
+    "cells needed in all: 20,000"
+   ],
+   "answer": "100 uL of suspension per well, or 200 uL suspension + 0 uL medium as one mix"
+  }
+ },
+ {
+  "name": "seed_plate too dilute",
+  "kind": "seed_plate",
+  "args": {
+   "count": 100000,
+   "want": 20000,
+   "well_ul": 100
+  },
+  "expect": {
+   "error": "Each well would need 200 uL of suspension but holds 100 uL. The cells are too dilute: spin down, resuspend in less medium and count again."
+  }
+ },
+ {
+  "name": "seed_plate overflows",
+  "kind": "seed_plate",
+  "args": {
+   "count": 1e-300,
+   "want": 1e+300
+  },
+  "expect": {
+   "error": "Those inputs do not give a finite answer."
+  }
+ },
+ {
+  "name": "count with trypan blue",
+  "kind": "count",
+  "args": {
+   "cells": 200,
+   "squares": 4,
+   "dilution": 2,
+   "dead": 50
+  },
+  "expect": {
+   "formula": "cells per mL = mean per large square x dilution x 10,000",
+   "answer": "1,000,000 cells per mL",
+   "steps": [
+    "200 cells / 4 squares = 50 per square",
+    "x 2 dilution x 10,000 = 1,000,000 cells per mL",
+    "viability: 200 live of 250 = 80%"
+   ],
+   "value": 1000000,
+   "viability": 80
+  }
+ },
+ {
+  "name": "count defaults",
+  "kind": "count",
+  "args": {
+   "cells": 120
+  },
+  "expect": {
+   "formula": "cells per mL = mean per large square x dilution x 10,000",
+   "answer": "300,000 cells per mL",
+   "steps": [
+    "120 cells / 4 squares = 30 per square",
+    "x 1 dilution x 10,000 = 300,000 cells per mL"
+   ],
+   "value": 300000
+  }
+ },
+ {
+  "name": "count, 9 squares",
+  "kind": "count",
+  "args": {
+   "cells": 37,
+   "squares": 9,
+   "dilution": 10,
+   "dead": 3
+  },
+  "expect": {
+   "formula": "cells per mL = mean per large square x dilution x 10,000",
+   "answer": "411,111 cells per mL",
+   "steps": [
+    "37 cells / 9 squares = 4.1111 per square",
+    "x 10 dilution x 10,000 = 411,111 cells per mL",
+    "viability: 37 live of 40 = 92.5%"
+   ],
+   "value": 411111.11111111107,
+   "viability": 92.5
+  }
+ },
+ {
+  "name": "count, squares not whole",
+  "kind": "count",
+  "args": {
+   "cells": 10,
+   "squares": 1.5
+  },
+  "expect": {
+   "error": "The large squares counted must be a whole number."
+  }
+ },
+ {
+  "name": "hand-checked rcf",
+  "kind": "rcf",
+  "args": {
+   "rpm": 3000,
+   "radius_mm": 95
+  },
+  "expect": {
+   "formula": "RCF = 1.118e-5 x r(cm) x rpm^2",
+   "answer": "956 x g",
+   "steps": [
+    "r = 95 mm = 9.5 cm",
+    "RCF = 1.118e-5 x 9.5 x 3000^2 = 956 x g"
+   ]
+  }
+ },
+ {
+  "name": "rcf below 1 x g",
+  "kind": "rcf",
+  "args": {
+   "rpm": 1,
+   "radius_mm": 95
+  },
+  "expect": {
+   "formula": "RCF = 1.118e-5 x r(cm) x rpm^2",
+   "answer": "0.00010621 x g",
+   "steps": [
+    "r = 95 mm = 9.5 cm",
+    "RCF = 1.118e-5 x 9.5 x 1^2 = 0.00010621 x g"
+   ]
+  }
+ },
+ {
+  "name": "rcf too large",
+  "kind": "rcf",
+  "args": {
+   "rpm": 10000000000,
+   "radius_mm": 95
+  },
+  "expect": {
+   "error": "Those inputs give an answer too large to show."
+  }
+ },
+ {
+  "name": "rcf overflows",
+  "kind": "rcf",
+  "args": {
+   "rpm": 1e+200,
+   "radius_mm": 95
+  },
+  "expect": {
+   "error": "Those inputs do not give a finite answer."
+  }
+ },
+ {
+  "name": "rpm from 300 x g",
+  "kind": "rpm",
+  "args": {
+   "rcf": 300,
+   "radius_mm": 95
+  },
+  "expect": {
+   "formula": "rpm = sqrt(RCF / (1.118e-5 x r(cm)))",
+   "answer": "1,681 rpm",
+   "steps": [
+    "r = 95 mm = 9.5 cm",
+    "rpm = sqrt(300 / (1.118e-5 x 9.5)) = 1,681 rpm"
+   ]
+  }
+ },
+ {
+  "name": "rpm, 16,000 x g at 84 mm",
+  "kind": "rpm",
+  "args": {
+   "rcf": 16000,
+   "radius_mm": 84
+  },
+  "expect": {
+   "formula": "rpm = sqrt(RCF / (1.118e-5 x r(cm)))",
+   "answer": "13,053 rpm",
+   "steps": [
+    "r = 84 mm = 8.4 cm",
+    "rpm = sqrt(16000 / (1.118e-5 x 8.4)) = 13,053 rpm"
+   ]
+  }
+ },
+ {
+  "name": "rpm, junk input",
+  "kind": "rpm",
+  "args": {
+   "rcf": "abc",
+   "radius_mm": 95
+  },
+  "expect": {
+   "error": "The force (x g) must be a number."
+  }
+ },
+ {
+  "name": "no such kind",
+  "kind": "nope",
+  "args": {},
+  "expect": {
+   "error": "No calculation called 'nope'."
+  }
+ }
+]

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 
 const { run, tidy, CalcError } = await import("../lib/calc.js");
 const tk = await import("../lib/toolkits.js");
+const { readFileSync } = await import("node:fs");
+const CASES = JSON.parse(readFileSync(new URL("./calc_cases.json", import.meta.url), "utf8"));
 
 // Every expected value below is worked out by hand in the comment beside it, not by calling the code.
 const close = (got, want, tol = 1e-6) => assert.ok(Math.abs(got - want) <= tol * Math.max(1, Math.abs(want)), `${got} is not ${want}`);
@@ -32,7 +34,7 @@ test("a value a hair under one unit reads as that unit, in every table", () => {
 test("unit choice: largest unit giving at least 1, never 1000 of a smaller one", () => {
   assert.deepEqual(tidy(0.5e-3, "volume"), [500, "uL"]); // 0.5 mL = 500 uL, under 1 mL
   assert.deepEqual(tidy(2.5e-3, "volume"), [2.5, "mL"]); // 2.5 mL
-  assert.deepEqual(tidy(1e-12, "volume"), [0.001, "nL"]); // below the smallest unit: 1e-12 L = 0.001 nL
+  assert.deepEqual(tidy(1e-12, "volume"), [1, "pL"]); // answers step down to pL: 1e-12 L = 1 pL
   assert.deepEqual(tidy(5e-4, "mass"), [500, "ug"]); // 0.5 mg = 500 ug
   // end to end: 3 mM to 1 mM in 3 mL needs V1 = 1 x 3 / 3 = 1 mL (not 1000 uL); diluent 3 - 1 = 2 mL
   const r = run("dilution", { c1: 3, c1_unit: "mM", c2: 1, c2_unit: "mM", v2: 3, v2_unit: "mL" });
@@ -122,6 +124,68 @@ test("rcf and rpm: 95 mm rotor", () => {
   assert.ok(!/ -\d/.test(a.steps[1]));
   // sqrt(300 / (1.118e-5 x 9.5)) = sqrt(300 / 1.0621e-4) = sqrt(2,824,593) = 1680.65 -> 1,681 rpm
   assert.equal(run("rpm", { rcf: 300, radius_mm: 95 }).answer, "1,681 rpm");
+});
+
+test("hand-checked values", () => {
+  // C1 V1 = C2 V2: V1 = 0.1 M x 50 mL / 1 M = 5 mL
+  assert.equal(run("dilution", { c1: 1, c1_unit: "M", c2: 100, c2_unit: "mM", v2: 50, v2_unit: "mL" }).answer, "5 mL of stock, made up to 50 mL");
+  // 294.19 g/mol x 0.1 mol/L x 0.05 L = 1.47095 g -> 1.471 g at 4 decimals
+  const m = run("molarity", { mw: 294.19, molarity: 100, m_unit: "mM", volume: 50, v_unit: "mL" });
+  assert.equal(m.answer, "1.471 g");
+  assert.equal(m.steps[1], "= 1.47095 g");
+  // 2% w/v = 2 g per 100 mL: 2 x 50 / 100 = 1 g
+  assert.equal(run("percent", { percent: 2, volume: 50, v_unit: "mL" }).answer, "1 g in 50 mL");
+  // rcf = 1.118e-5 x 9.5 cm x 3000^2 = 955.89 -> 956 x g
+  assert.equal(run("rcf", { rpm: 3000, radius_mm: 95 }).answer, "956 x g");
+});
+
+// ---- Tiny and huge answers -------------------------------------------------------------------------
+
+test("tiny answers step down to pL, pg and fM and never read 0", () => {
+  // 1 M to 1 pM in 1 uL: V1 = 1e-12 x 1e-6 / 1 = 1e-18 L = 1e-6 pL (was "0 nL")
+  const d = run("dilution", { c1: 1, c1_unit: "M", c2: 1, c2_unit: "pM", v2: 1, v2_unit: "uL" });
+  assert.equal(d.answer, "0.000001 pL of stock, made up to 1 uL");
+  // 1 uM to 1 pM in 1 uL: 1e-12 x 1e-6 / 1e-6 = 1e-12 L = 1 pL
+  assert.equal(run("dilution", { c1: 1, c1_unit: "uM", c2: 1, c2_unit: "pM", v2: 1, v2_unit: "uL" }).answer, "1 pL of stock, made up to 1 uL");
+  // 100 g/mol x 1e-12 M x 1e-6 L = 1e-16 g = 1e-4 pg (was "0 ng")
+  assert.equal(run("molarity", { mw: 100, molarity: 1, m_unit: "pM", volume: 1, v_unit: "uL" }).answer, "0.0001 pg");
+  // 0.001% w/v in 1 nL: 0.001 g / 100 mL x 1e-6 mL = 1e-11 g = 10 pg
+  assert.equal(run("percent", { percent: 0.001, volume: 1, v_unit: "nL" }).answer, "10 pg in 1 nL");
+  // 1 nM down 10-fold 8 times: 1 nM, 100 pM, ..., 1 fM, 0.1 fM, 0.01 fM
+  assert.equal(run("serial", { start: 1, unit: "nM", fold: 10, steps: 8 }).steps[6], "step 6: 1 fM");
+  // below the smallest unit, 4 significant figures: 1.23456e-18 M = 0.001235 fM
+  assert.deepEqual(tidy(1.23456e-18, "molar"), [0.001235, "fM"]);
+  // 1 rpm at 95 mm: 1.118e-5 x 9.5 = 0.00010621 x g, not "0 x g"
+  assert.equal(run("rcf", { rpm: 1, radius_mm: 95 }).answer, "0.00010621 x g");
+  // 0.1 cells per mL x 3 mL = 0.3 cells, not "0 cells"
+  assert.equal(run("seeding", { density: 0.1, area_or_volume: 3, unit: "mL" }).answer, "0.3 cells");
+  // no shared case shows a zero amount of stock, mass or concentration
+  for (const c of CASES) if (c.expect.answer) assert.ok(!/(^|[^\d.])0 (pL|nL|pg|ng|fM|pM)\b/.test([c.expect.answer, ...c.expect.steps].join("\n")), c.name);
+});
+
+test("infinite and huge answers are refused with a clear message", () => {
+  // 1e200 x 1e200 overflows to Infinity, which used to print as "∞ cells"
+  fails(() => run("seeding", { density: 1e200, area_or_volume: 1e200, unit: "cm2" }), /^Those inputs do not give a finite answer\.$/);
+  fails(() => run("rcf", { rpm: 1e200, radius_mm: 95 }), /finite/);
+  fails(() => run("seed_plate", { count: 1e-300, want: 1e300 }), /finite/);
+  fails(() => run("molarity", { mw: 1e300, molarity: 1e300, m_unit: "M", volume: 1, v_unit: "L" }), /finite/);
+  // finite but too large to print: 1e16 cells, 1e16 x g, 1e16 kg
+  fails(() => run("seeding", { density: 1e10, area_or_volume: 1e6, unit: "cm2" }), /^Those inputs give an answer too large to show\.$/);
+  fails(() => run("rcf", { rpm: 1e10, radius_mm: 95 }), /too large/);
+  fails(() => run("molarity", { mw: 1e10, molarity: 1e6, m_unit: "M", volume: 1e3, v_unit: "L" }), /too large/);
+  // just under the limit still prints: 999,999,999,999,999 cells
+  assert.equal(run("seeding", { density: 999999999999999, area_or_volume: 1, unit: "flask" }).answer, "999,999,999,999,999 cells");
+});
+
+// ---- Shared cases: benchcraft/calc.py must give the same (tests/test_calc.py) -----------------------
+
+test("shared cases in calc_cases.json", () => {
+  assert.ok(CASES.length >= 40);
+  for (const c of CASES) {
+    let got;
+    try { const { kind, ...r } = run(c.kind, c.args); got = r; } catch (e) { assert.ok(e instanceof CalcError, c.name); got = { error: e.message }; }
+    assert.deepEqual(got, c.expect, c.name);
+  }
 });
 
 // ---- Bad input -------------------------------------------------------------------------------------
