@@ -125,6 +125,21 @@
   function setCustom(picks) { prefs.custom = Object.assign(customPicks(), picks); prefs.scheme = "custom"; save(); applyScheme(); }
   applyScheme();
 
+  /* --------------------------------------------------------- lab features */
+  // Settings > Lab features. A feature that is off is hidden from the sidebar ([data-feature]),
+  // the palette (a command's `feature`) and Today. Kept in this browser with the other preferences.
+  const FEATURES = [["bench", "Bench", "Reagents and stock"], ["freezer", "Freezer", "Boxes, vials and cell lines"],
+    ["bookings", "Bookings", "Hoods and equipment"], ["ordering", "Ordering", "Reorder list and approvals"]];
+  const feature = (id) => !(prefs.features && prefs.features[id] === false);
+  function applyFeatures() {
+    document.querySelectorAll("[data-feature]").forEach(el => { el.hidden = !feature(el.dataset.feature); });
+  }
+  function setFeature(id, on) {
+    prefs.features = Object.assign({}, prefs.features, { [id]: !!on });
+    save(); applyFeatures();
+    document.dispatchEvent(new CustomEvent("bc:features", { detail: { id, on: !!on } }));
+  }
+
   /* -------------------------------------------------------------- layout */
   function isTyping(e) {
     const t = e.target;
@@ -221,25 +236,46 @@
     const ws = document.querySelector(".workspace");
     if (!dlg || !ws) return;
     const crumb = document.getElementById("crumb-tool");
+    const pageCrumb = document.getElementById("crumb-page");
+    const parentCrumb = document.getElementById("crumb-parent");
+    const parentSep = document.querySelector(".crumbs .sep-tool");
     const nativeShow = HTMLDialogElement.prototype.show;
     const nativeModal = HTMLDialogElement.prototype.showModal;
-    let source = null;
+    let source = null, back = null;
     const light = (n) => {
       document.querySelectorAll(".nav-item.page-on").forEach(x => { x.classList.remove("page-on"); x.removeAttribute("aria-current"); });
       if (n) { n.classList.add("page-on"); n.setAttribute("aria-current", "page"); }
     };
+    // A tool page's crumb is its own name, not the page you came from. A page inside a tool (a
+    // reagent, a contact, a run) names its tool as the parent: the page's own back link, marked
+    // data-crumb-back (or one of the older ids below), is hidden and the top-bar crumb clicks it.
+    const BACK = "[data-crumb-back], #back-bench, #back-bench2, #lab-back, #fz-back, #dc-back";
+    const words = (el) => el ? el.textContent.replace(/\s+/g, " ").trim() : "";
     const title = () => {
-      if (!crumb) return;
-      const h = dlg.querySelector("h2, h1");
-      crumb.textContent = h ? h.textContent.replace(/\s+/g, " ").trim() : (source ? source.textContent.trim() : "");
+      if (!crumb || dlg.dataset.overlay === "1") return;
+      const h = dlg.querySelector("h2, h1, .fz-box-head strong");
+      const name = h ? words(h) : words(source);
+      crumb.textContent = name;
+      back = dlg.querySelector(BACK);
+      const parent = words(back);
+      const show = dlg.open && !!parent && parent !== name;
+      if (back && show) (back.closest(".dc-crumb") || back).hidden = true;
+      if (parentCrumb) { parentCrumb.textContent = show ? parent : ""; parentCrumb.hidden = !show; }
+      if (parentSep) parentSep.hidden = !show;
     };
     new MutationObserver(title).observe(dlg, { childList: true, subtree: true, characterData: true });
+    const goBack = () => { if (back && back.isConnected) back.click(); };
+    if (parentCrumb) {
+      parentCrumb.addEventListener("click", goBack);
+      parentCrumb.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goBack(); } });
+    }
 
     dlg.showModal = function () {
       if (dlg.open) { title(); return; }
       delete dlg.dataset.overlay;
       nativeShow.call(dlg);
       ws.classList.add("paged");
+      if (pageCrumb) pageCrumb.hidden = true;
       dlg.scrollTop = 0;
       title(); light(source);
     };
@@ -251,6 +287,10 @@
     dlg.addEventListener("close", () => {
       delete dlg.dataset.overlay;
       ws.classList.remove("paged");
+      if (pageCrumb) pageCrumb.hidden = false;
+      if (parentCrumb) parentCrumb.hidden = true;
+      if (parentSep) parentSep.hidden = true;
+      back = null;
       light(null); source = null;
     });
 
@@ -267,9 +307,7 @@
       }
       closePage();
     }, true);
-    const back = document.getElementById("crumb-page");
-    if (back) back.addEventListener("click", closePage);
-    const x = document.getElementById("btn-close-page");
+    const x =document.getElementById("btn-close-page");
     if (x) x.onclick = closePage;
   }
 
@@ -295,7 +333,7 @@
       run: () => setScheme(id), when: () => (prefs.scheme || "") !== id })),
     { id: "shell.keys", title: "Keyboard shortcuts", group: "Help", icon: "keyboard", keys: ["?"], key: "?", keepPage: true, run: () => open("?") },
   ];
-  const all = () => [...commands, ...builtins()].filter(c => !c.when || c.when());
+  const all = () => [...commands, ...builtins()].filter(c => (!c.when || c.when()) && (!c.feature || feature(c.feature)));
 
   // Subsequence match with a bonus for word starts; null if it does not match.
   function score(text, q) {
@@ -330,7 +368,7 @@
     const scrim = document.createElement("div");
     scrim.className = "palette-scrim";
     scrim.innerHTML = `<div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
-      <input class="pal-input" type="text" placeholder="Search the notebook or type a command" autocomplete="off" spellcheck="false"
+      <input class="pal-input" type="text" placeholder="Search or type a command" autocomplete="off" spellcheck="false"
         role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list">
       <div class="pal-list" id="pal-list" role="listbox"></div>
       <div class="pal-foot"><span><kbd>\u2191</kbd><kbd>\u2193</kbd> move</span><span><kbd>\u21b5</kbd> open</span><span><kbd>esc</kbd> close</span></div>
@@ -385,7 +423,7 @@
         .sort((a, b) => raw ? b.s - a.s : 0)
         .map(x => x.c);
       if (raw) items = items.slice(0, 8);
-      items = items.concat(pal.remote.map(r => ({ ...r, group: r.group || "In the notebook" })));
+      items = items.concat(pal.remote.map(r => ({ ...r, group: r.group || "Search" })));
     }
     // Keep groups together in the order they first appear.
     const order = [];
@@ -486,12 +524,14 @@
     const sb = document.getElementById("btn-search");
     if (sb) sb.onclick = () => open();
     document.querySelectorAll("[data-mod]").forEach(el => { el.textContent = MOD; });
+    applyFeatures();
     paintIcons();
   }
 
   window.BenchShell = {
     init, register, open, close, icon, paintIcons, setTheme, theme: () => prefs.theme || "",
     schemes: SCHEMES, setScheme, scheme: () => prefs.scheme || "", setCustom, custom: customPicks,
+    features: FEATURES, feature, setFeature,
     toggleSidebar, togglePanel, MOD, isNarrow: () => NARROW.matches,
     setSearch: (fn) => { searchProvider = fn; },
   };

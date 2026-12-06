@@ -1,7 +1,11 @@
 // The bench: reagents on the shelf, what is in them and where they were used.
 import * as B from "./lib/backend.js";
+import { reorderDraft, reagentNames } from "./lib/labrecords.js";
 
 const $ = (s) => document.querySelector(s);
+const cap = (s) => { s = String(s ?? ""); return s ? s[0].toUpperCase() + s.slice(1) : ""; };
+// Ordering turned off under Settings, Lab features hides Reorder and the reorder list (see shell.js).
+const ordering = () => (window.BenchShell?.feature ? window.BenchShell.feature("ordering") : true);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // setReagents hands the shelf back to ui.js; refresh reloads and redraws the open entry there.
@@ -32,8 +36,8 @@ async function openBench() {
     : `${esc(r.amount_left)}${r.amount_total ? ` of ${esc(r.amount_total)}` : ""}${r.unit ? ` ${esc(r.unit)}` : ""}`;
   $("#modal-body").innerHTML = `
     <div class="bn">
-      <div class="bn-head"><h2>Bench</h2>
-        <div class="row">${restock.length ? `<button class="ghost sm" id="copy-restock">Copy reorder list</button>` : ""}<button class="sm" id="add-reagent">Add</button></div>
+      <div class="bn-head"><h2 tabindex="-1" autofocus>Bench</h2>
+        <div class="row">${restock.length && ordering() ? `<button class="ghost sm" id="copy-restock">Copy reorder list</button>` : ""}<button class="sm" id="add-reagent">Add</button></div>
       </div>
       ${rows.length ? `<div class="bn-list">${rows.map(r => {
         const p = pctLeft(r);
@@ -57,7 +61,7 @@ async function openBench() {
   };
   $("#modal-body").querySelectorAll("[data-reagent]").forEach(el =>
     el.onclick = () => openReagent(+el.dataset.reagent));
-  $("#add-reagent").onclick = () => reagentForm(null);
+  $("#add-reagent").onclick = () => reagentForm(null, "add");
 }
 
 async function openReagent(id) {
@@ -66,20 +70,20 @@ async function openReagent(id) {
   modal.classList.add("wide");
   $("#modal-body").innerHTML = `
     <button class="link" id="back-bench">Bench</button>
-    <h2 style="margin-top:8px">${esc(r.name)}</h2>
-    <div class="small muted">${esc(r.kind)}${r.status !== "ok"
-      ? ` <span class="pill ${r.status === "out" ? "" : "on"}">${r.status}</span>` : ""}</div>
+    <div class="rec-head"><h2>${esc(r.name)}</h2>${ordering() ? `<button class="sm" id="reorder-reagent">Reorder</button>` : ""}</div>
+    <div class="rec-sub">${esc(cap(r.kind))}${r.status !== "ok"
+      ? ` · <span class="rec-state ${r.status}">${r.status === "out" ? "Out" : "Low"}</span>` : ""}</div>
 
     <dl class="kv" style="margin-top:16px">
-      ${r.supplier ? `<dt>Supplier</dt><dd>${esc(r.supplier)} ${esc(r.catalogue)}</dd>` : ""}
-      ${r.lot ? `<dt>Lot</dt><dd>${esc(r.lot)}</dd>` : ""}
-      ${r.concentration ? `<dt>Concentration</dt><dd>${esc(r.concentration)}</dd>` : ""}
-      ${r.amount_left != null ? `<dt>Left</dt><dd>${r.amount_left}${esc(r.unit)}${
-        r.amount_total ? ` of ${r.amount_total}${esc(r.unit)}` : ""}${
+      ${r.supplier ? `<dt>Supplier</dt><dd>${esc(r.supplier)} <span class="rec-mono">${esc(r.catalogue)}</span></dd>` : ""}
+      ${r.lot ? `<dt>Lot</dt><dd class="rec-mono">${esc(r.lot)}</dd>` : ""}
+      ${r.concentration ? `<dt>Concentration</dt><dd class="rec-mono">${esc(r.concentration)}</dd>` : ""}
+      ${r.amount_left != null ? `<dt>Left</dt><dd><span class="rec-mono">${r.amount_left}${
+        r.amount_total ? ` of ${r.amount_total}` : ""}${r.unit ? ` ${esc(r.unit)}` : ""}</span>${
         p != null ? ` <span class="muted">(${p}%)</span>` : ""}</dd>` : ""}
       ${r.location ? `<dt>Where</dt><dd>${esc(r.location)}</dd>` : ""}
-      ${r.opened_at ? `<dt>Opened</dt><dd>${esc(r.opened_at)}</dd>` : ""}
-      ${r.expires_at ? `<dt>Expires</dt><dd>${esc(r.expires_at)}</dd>` : ""}
+      ${r.opened_at ? `<dt>Opened</dt><dd class="rec-mono">${esc(r.opened_at)}</dd>` : ""}
+      ${r.expires_at ? `<dt>Expires</dt><dd class="rec-mono">${esc(r.expires_at)}</dd>` : ""}
     </dl>
     ${r.notes ? `<p class="small" style="margin-top:14px">${esc(r.notes)}</p>` : ""}
 
@@ -92,11 +96,12 @@ async function openReagent(id) {
             c.source_lot ? `, lot ${esc(c.source_lot)}` : ""}</span>` : ""}
           <button class="link" data-delcomp="${c.id}">remove</button></dd>`).join("")}</dl>`
       : ""}
-    <div class="rg-line rg-comp">
-      <input id="comp-name" placeholder="component">
-      <input id="comp-conc" placeholder="final conc.">
-      <select id="comp-src">
-        <option value="">made from</option>
+    <button class="quiet sm" id="comp-open" style="margin-top:8px">Add component</button>
+    <div class="rg-line rg-comp" id="comp-form" hidden>
+      <input id="comp-name" placeholder="Component" aria-label="Component">
+      <input id="comp-conc" placeholder="Final concentration" aria-label="Final concentration">
+      <select id="comp-src" aria-label="Made from">
+        <option value="">Made from</option>
         ${REAGENTS.filter(x => x.id !== r.id).map(x =>
           `<option value="${x.id}">${esc(x.name)}</option>`).join("")}
       </select>
@@ -107,18 +112,19 @@ async function openReagent(id) {
       Goes into: ${r.used_in.map(u => esc(u.name)).join(", ")}.</div>` : ""}
 
     <h3 style="margin-top:24px">Used in</h3>
-    ${r.uses.length ? r.uses.map(u => `<div class="small" style="margin-bottom:5px">
-      ${u.experiment_title ? `<strong>${esc(u.experiment_title)}</strong>` : "<em>no entry</em>"}
-      ${u.amount ? `, ${u.amount}${esc(r.unit)}` : ""}
-      ${u.note ? `, ${esc(u.note)}` : ""}
+    ${r.uses.length ? r.uses.map(u => `<div class="small" style="margin-bottom:5px">${[
+      u.experiment_title ? `<strong>${esc(u.experiment_title)}</strong>` : "<em>No entry</em>",
+      u.amount ? `<span class="rec-mono">${esc(u.amount)}${r.unit ? ` ${esc(r.unit)}` : ""}</span>` : "",
+      u.note ? esc(u.note) : ""].filter(Boolean).join(", ")}
       <span class="muted tiny">${u.created_at.slice(0, 10)}</span>
-      <button class="link" data-deluse="${u.id}">undo</button>
+      <button class="link" data-deluse="${u.id}">Undo</button>
     </div>`).join("") : `<div class="small muted">Not logged against anything yet.</div>`}
 
-    <div class="rg-line rg-use">
-      <input id="use-amt" type="number" step="any" placeholder="amount">
-      <input id="use-note" placeholder="what for">
-      <button class="ghost" id="use-add">Log use${EXP ? " here" : ""}</button>
+    <button class="quiet sm" id="use-open" style="margin-top:8px">Log use</button>
+    <div class="rg-line rg-use" id="use-form" hidden>
+      <input id="use-amt" type="number" step="any" placeholder="Amount${r.unit ? ` (${esc(r.unit)})` : ""}" aria-label="Amount">
+      <input id="use-note" placeholder="What for" aria-label="What for">
+      <button class="ghost" id="use-add">${EXP ? "Log here" : "Log"}</button>
     </div>
 
     <div class="row" style="margin-top:22px">
@@ -128,6 +134,10 @@ async function openReagent(id) {
     <div class="err" id="r-err"></div>`;
 
   $("#back-bench").onclick = openBench;
+  // Each form stays folded until its button is pressed; the button gives way to the form.
+  const unfold = (btn, form, first) => { $(btn).onclick = () => { $(btn).hidden = true; $(form).hidden = false; $(first).focus(); }; };
+  unfold("#comp-open", "#comp-form", "#comp-name");
+  unfold("#use-open", "#use-form", "#use-amt");
   $("#comp-add").onclick = async () => {
     const name = $("#comp-name").value.trim();
     if (!name) return;
@@ -154,18 +164,22 @@ async function openReagent(id) {
     if (EXP) await refresh();
     openReagent(id);
   });
-  $("#edit-reagent").onclick = () => reagentForm(r);
+  $("#edit-reagent").onclick = () => reagentForm(r, "edit");
+  if ($("#reorder-reagent")) $("#reorder-reagent").onclick = () => reagentForm(reorderDraft(r), "reorder");
   $("#archive-reagent").onclick = async () => {
     await api(`/reagents/${id}`, "DELETE"); openBench();
   };
 }
 
-function reagentForm(r) {
+// mode is add, edit or reorder; a reorder starts from reorderDraft and saves as a new lot.
+async function reagentForm(r, mode) {
   const v = (k, d = "") => esc(r && r[k] != null ? r[k] : d);
+  const names = mode === "edit" ? [] : reagentNames(await api(`/projects/${PROJECT.id}/reagents?include_archived=true`));
   $("#modal-body").innerHTML = `
     <button class="link" id="back-bench2">Bench</button>
-    <h2 style="margin-top:8px">${r ? "Edit" : "Add"}</h2>
-    <label>Name</label><input id="f-name" value="${v("name")}">
+    <h2 style="margin-top:8px">${{ add: "Add", edit: "Edit", reorder: "Reorder" }[mode]}</h2>
+    <label>Name</label><input id="f-name" value="${v("name")}"${names.length ? ` list="f-names" autocomplete="off"` : ""}>
+    ${names.length ? `<datalist id="f-names">${names.map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>` : ""}
     <div class="ctx-row rg-2">
       <div><label>Supplier</label><input id="f-supplier" value="${v("supplier")}"></div>
       <div><label>Catalogue</label><input id="f-cat" value="${v("catalogue")}"></div>
@@ -190,6 +204,7 @@ function reagentForm(r) {
     <div class="form-acts"><button id="f-save">Save</button></div>
     <div class="err" id="f-err"></div>`;
   $("#back-bench2").onclick = openBench;
+  if (mode === "reorder") $("#f-lot").focus();
   $("#f-save").onclick = async () => {
     const num = (id) => $(id).value === "" ? null : +$(id).value;
     const body = {
@@ -203,7 +218,7 @@ function reagentForm(r) {
     };
     if (!body.name) { $("#f-err").textContent = "A name, at least."; return; }
     try {
-      if (r) await api(`/reagents/${r.id}`, "PUT", body);
+      if (mode === "edit") await api(`/reagents/${r.id}`, "PUT", body);
       else await api(`/projects/${PROJECT.id}/reagents`, "POST", body);
       openBench();
     } catch (e) { $("#f-err").textContent = e.message; }

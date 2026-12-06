@@ -1186,8 +1186,10 @@ route("POST", "/decks/{id}/to_drive", async ({ id }, b) => {
 
 const CAL = "Google Calendar";
 const localIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T00:00:00`;
+// False once this server has said it has no Google Calendar (a 404), so it is not asked again.
+let calHere = true;
 async function cal(tool, args) {
-  const m = await platform.use("mcp");
+  const m = calHere && await platform.use("mcp");
   if (!m) fail("not_connected");
   try {
     const r = await m.callTool(CAL, tool, args);
@@ -1195,6 +1197,7 @@ async function cal(tool, args) {
   } catch (e) {
     if (e instanceof HttpError) throw e;
     if (e.code === "server_not_connected") fail("not_connected");
+    if (e.code === "unknown_tool" || e.code === "http_404") { calHere = false; fail("not_connected"); }
     if (e.code === "not_granted") fail("not_granted");
     fail(`Google Calendar said no (${e.code || e.message}).`);
   }

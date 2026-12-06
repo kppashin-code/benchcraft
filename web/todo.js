@@ -46,7 +46,7 @@ const expTitle = (id) => (EXPS.find((e) => e.id === id) || {}).title || "";
 const when = (iso) => {
   if (!iso) return "";
   const d = new Date(iso), today = new Date();
-  const t = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const t = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   return d.toDateString() === today.toDateString() ? `Today at ${t}` : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} at ${t}`;
 };
 

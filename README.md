@@ -4,6 +4,8 @@
 
 **A lab notebook on your own computer: your reading of the results first, then the AI argues with you.**
 
+[kppashin-code.github.io/benchcraft](https://kppashin-code.github.io/benchcraft/)
+
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 [![Platform: macOS 11+](https://img.shields.io/badge/platform-macOS%2011%2B-lightgrey.svg)](#platforms)
 [![Release: v0.1.0 draft](https://img.shields.io/badge/release-v0.1.0%20draft-orange.svg)](https://github.com/kppashin-code/benchcraft/releases)

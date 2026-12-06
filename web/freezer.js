@@ -6,6 +6,24 @@ const $ = (s, root = document) => root.querySelector(s);
 const pos = (r, c) => `${String.fromCharCode(65 + r)}${c + 1}`;
 const TYPES = ["-80", "-20", "LN2", "4 °C", "room temp"];
 const EVENTS = ["passaged", "thawed", "frozen", "split", "tested", "discarded", "note"];
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const cap = (x) => { x = String(x ?? ""); return x ? x[0].toUpperCase() + x.slice(1) : ""; };
+// "2026-11-11" -> "Nov 11", with the year only when it is not this one.
+const shortDate = (iso) => {
+  const [y, m, d] = String(iso || "").slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return String(iso || "");
+  return `${MON[m - 1]} ${d}${y !== new Date().getFullYear() ? ` ${y}` : ""}`;
+};
+// A vial's label in two short lines that fit its circle; the full name is in the cell's title.
+export function shortLabel(label) {
+  const fit = (x, n) => (x.length > n ? `${x.slice(0, n - 1)}…` : x);
+  let words = String(label || "").split(",")[0].trim().split(/\s+/).filter(Boolean);
+  if (words.length && words[0].length > 7 && words[0].includes("-")) {
+    const i = words[0].indexOf("-") + 1;
+    words = [words[0].slice(0, i), words[0].slice(i), ...words.slice(1)].filter(Boolean);
+  }
+  return [fit(words[0] || "", 7), fit(words.slice(1).join(" "), 7)].filter(Boolean);
+}
 
 let PID = null, EXP = null, ON_CHANGE = null, TAB = "freezer";
 let STORE = [], LINES = [], REAGENTS = [], PICK = null, FIND = "", OPEN_LINE = null, BOX = null, FORM = null;
@@ -32,7 +50,8 @@ async function act(fn, errSel = "#fz-err") {
 function draw() {
   $("#modal-body").innerHTML = `
     <div class="bn-head"><h2>${TAB === "freezer" ? "Freezer" : "Cell lines"}</h2>
-      ${TAB === "freezer" && !BOX ? `<button class="sm" id="fz-newstore">Add storage</button>` : ""}</div>
+      ${TAB === "freezer" && !BOX ? `<button class="sm" id="fz-newstore">Add storage</button>` : ""}
+      ${TAB === "lines" ? `<button class="sm" id="ln-new">Add line</button>` : ""}</div>
     <div class="chips lab-tabs">
       <span class="chip fz-tab ${TAB === "freezer" ? "on" : ""}" data-ftab="freezer">Freezer</span>
       <span class="chip fz-tab ${TAB === "lines" ? "on" : ""}" data-ftab="lines">Cell lines</span>
@@ -102,7 +121,7 @@ function boxView(b, hits) {
       const v = at.get(`${r},${c}`);
       const sel = PICK && PICK.box === b.id && PICK.row === r && PICK.col === c;
       cells += v
-        ? `<button class="fz-cell full${hits.includes(v.id) ? " hit" : ""}${sel ? " sel" : ""}" data-cell="${b.id},${r},${c}" title="${esc(pos(r, c))}: ${esc(v.label)}" aria-label="${esc(pos(r, c))}, ${esc(v.label)}"><span>${esc(v.label.slice(0, 4))}</span></button>`
+        ? `<button class="fz-cell full${hits.includes(v.id) ? " hit" : ""}${sel ? " sel" : ""}" data-cell="${b.id},${r},${c}" title="${esc(pos(r, c))}: ${esc(v.label)}" aria-label="${esc(pos(r, c))}, ${esc(v.label)}"><span>${shortLabel(v.label).map(esc).join("<br>")}</span></button>`
         : `<button class="fz-cell${sel ? " sel" : ""}" data-cell="${b.id},${r},${c}" aria-label="${esc(pos(r, c))}, empty"></button>`;
     }
   }
@@ -161,25 +180,26 @@ function pickPanel() {
 function linesView() {
   const byParent = {};
   LINES.forEach((l) => (byParent[l.parent_id || 0] ||= []).push(l));
+  // Each line reads like a storage heading: the name, a muted line, then the vials on the right.
   const tree = (pid, depth) => (byParent[pid] || []).map((l) => `
     <div class="ln" style="margin-left:${depth * 18}px">
       <button class="ln-head" data-line="${l.id}" aria-expanded="${OPEN_LINE === l.id}">
-        <span class="tri">${OPEN_LINE === l.id ? "▾" : "▸"}</span><strong>${esc(l.name)}</strong>
-        ${l.species ? `<span class="tiny muted">${esc(l.species)}</span>` : ""}
-        <span class="pill">${l.vials_left} vial${l.vials_left === 1 ? "" : "s"}</span>
-        ${l.myco_tested ? `<span class="tiny muted">myco ${esc(l.myco_tested)}</span>` : ""}
+        <strong>${esc(l.name)}</strong>
+        <span class="tiny muted">${esc([cap(l.species), l.myco_tested ? `Mycoplasma tested ${shortDate(l.myco_tested)}` : ""].filter(Boolean).join(" · "))}</span>
+        <span style="flex:1"></span>
+        ${l.min_vials != null && l.vials_left < l.min_vials ? `<span class="bn-flag">Low</span>` : ""}
+        <span class="fz-card-n">${l.vials_left} vial${l.vials_left === 1 ? "" : "s"}</span>
       </button>
       ${OPEN_LINE === l.id ? lineDetail(l) : ""}
     </div>${tree(l.id, depth + 1)}`).join("");
-  return `${LINES.length ? tree(0, 0) : `<p class="small muted">No cell lines yet.</p>`}
-    <h3 style="margin-top:22px">Add a line</h3>
-    <div class="ctx-row fz-addline">
+  return `${FORM === "line" ? `<div class="ctx-row fz-addline">
       <input id="ln-name" placeholder="Name">
       <input id="ln-species" placeholder="Species, type">
       <input id="ln-source" placeholder="Source">
-      <select id="ln-parent"><option value="">derived from</option>${LINES.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join("")}</select>
+      <select id="ln-parent"><option value="">Derived from</option>${LINES.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join("")}</select>
     </div>
-    <button class="ghost" id="ln-add">+ Line</button>`;
+    <div class="row" style="margin:-4px 0 16px"><button id="ln-add">Add</button><button class="ghost" data-cancel>Cancel</button></div>` : ""}
+    ${LINES.length ? tree(0, 0) : `<p class="small muted">No cell lines yet.</p>`}`;
 }
 
 function lineDetail(l) {
@@ -220,8 +240,11 @@ function wire() {
   body.querySelectorAll("[data-ftab]").forEach((c) => c.onclick = () => { TAB = c.dataset.ftab; PICK = null; BOX = null; FORM = null; draw(); });
   if (TAB === "lines") {
     body.querySelectorAll("[data-line]").forEach((b) => b.onclick = () => { OPEN_LINE = OPEN_LINE === +b.dataset.line ? null : +b.dataset.line; draw(); });
+    const nl = $("#ln-new");
+    if (nl) nl.onclick = () => { FORM = FORM === "line" ? null : "line"; draw(); const f = $("#ln-name"); if (f) f.focus(); };
+    body.querySelectorAll("[data-cancel]").forEach((b) => b.onclick = () => { FORM = null; draw(); });
     const add = $("#ln-add");
-    if (add) add.onclick = () => act(() => B.api(`/projects/${PID}/lines`, "POST", { name: $("#ln-name").value, species: $("#ln-species").value, source: $("#ln-source").value, parent_id: $("#ln-parent").value || null }));
+    if (add) add.onclick = () => act(async () => { await B.api(`/projects/${PID}/lines`, "POST", { name: $("#ln-name").value, species: $("#ln-species").value, source: $("#ln-source").value, parent_id: $("#ln-parent").value || null }); FORM = null; });
     const ev = $("#ev-add");
     if (ev) ev.onclick = () => act(() => B.api(`/lines/${ev.dataset.evline}/events`, "POST", { type: $("#ev-type").value, passage: $("#ev-passage").value, date: $("#ev-date").value, note: $("#ev-note").value, experiment_id: EXP ? EXP.id : null }));
     const mn = $("#ln-min-save");

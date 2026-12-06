@@ -7,13 +7,15 @@ import { showToday } from "./today.js";
 import { planInput as voicePlanInput, checkPlan as checkVoicePlan, looksLikeAddress, STATUS_NAME, vocabularyInput, checkTerms, vocabularyLine, signature } from "./lib/voice.js";
 import { openLab } from "./lab.js";
 import { loadRecords, runSave, undoSave, describeAction, confirmChanges } from "./capture.js";
-import { renderClaimsCard, wireClaims, evidenceOf, openClaims } from "./claims.js";
+import { renderClaimsCard, wireClaims, evidenceOf } from "./claims.js";
 import { showWeek } from "./week.js";
 import { showCalc } from "./calc-page.js";
+import * as FIG from "./lib/figures.js";
 import { showBench } from "./bench.js";
-import { showBrief } from "./graph.js";
 import { openMap } from "./map.js";
+import { suggestFolder, filingIndex } from "./lib/filing.js";
 import { UNLINKABLE, connRow, AI_ROWS, CONN_ROWS, aiRow, KEY_SPEC, setFolded, keyRow, foldSec, unlinkAll, unlinkedNow, themeBody, connState, syncActs, connOk, connOff, connWait, settingsOpen, setErr, LOGIN, waitFor, wireSignOut, paintGoogle } from "./settings.js";
+import { voiceRows, modelLine, featuresBody, wireFeatures, connBad, connSub } from "./settings.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c =>
@@ -113,13 +115,17 @@ function askText(question) {
   });
 }
 
+const NOT_YET_LINKED = ["github", "zotero"];
 async function boot() {
   let projects = await api("/projects");
   if (!projects.length) {
     projects = [await api("/projects", "POST", { name: "Untitled project", description: "" })];
   }
   PROJECT = projects[0];
-  const settings = await api("/settings");
+  let settings = await api("/settings");
+  // A new notebook has nothing connected yet: GitHub and Zotero found on this computer (the `gh`
+  // command, the Zotero app) wait until they are linked under Settings, Connections.
+  if (!settings.updated_at) settings = { ai: false, unlinked: [], ...await api("/settings", "PUT", { unlinked: NOT_YET_LINKED }) };
   AI = !!settings.ai && platform.modelLinked();
   if (!settings.onboarded) setTimeout(() => welcome(settings), 400);
   paintAi();
@@ -148,121 +154,241 @@ async function refreshList(selectId) {
   else { renderNewExperiment(); renderRail(); renderStages(); }
 }
 
-function renderLog() {
-  const groups = new Map([[null, []]]);
-  FOLDERS.forEach(f => groups.set(f.id, []));
-  LOG.forEach(e => groups.get(groups.has(e.folder_id) ? e.folder_id : null).push(e));
+// The research log in the sidebar: All entries, each folder and Unfiled, with counts. A row opens
+// its page in the workspace (the log page); an entry opens from there. Entries are filed by dragging
+// a row of the log page onto a folder, or from Unfiled's suggestion.
+let LOGVIEW = "all";
+const logCount = (v) => v === "all" ? LOG.length : v === "unfiled" ? LOG.filter(e => !FOLDERS.some(f => f.id === e.folder_id)).length
+  : LOG.filter(e => e.folder_id === v).length;
+const logViewOf = (e) => e && FOLDERS.some(f => f.id === e.folder_id) ? e.folder_id : "unfiled";
 
-  const item = (e) => {
-    return `<div class="log-item ${EXP && e.id === EXP.id ? "on" : ""}"
-      draggable="true" data-id="${e.id}">
-      <div class="t">${esc(e.title)}</div>
-      <div class="log-meta">
-        <span class="date">${e.created_at.slice(0, 10)}</span>
-        ${e.commitment_count ? `<span class="date">reading</span>` : ""}
-        ${e.recording_count ? `<span class="date">${e.recording_count} voice</span>` : ""}
-      </div>
-      <button class="trash" data-delexp="${e.id}" title="Delete this entry">${TRASH}</button>
+function renderLog() {
+  if (typeof LOGVIEW === "number" && !FOLDERS.some(f => f.id === LOGVIEW)) LOGVIEW = "all";
+  if (!LOG.length && !FOLDERS.length) {
+    $("#log").innerHTML = `<div style="padding:16px" class="small muted">Nothing yet.
+      <div class="drop" id="import-drop" style="margin-top:12px">Bring in my old notebook<br>
+        <span class="tiny">benchcraft-export.json</span></div>
+      <input type="file" id="import-file" accept="application/json,.json" style="display:none">
+      <div class="err tiny" id="import-err"></div></div>`;
+    wireImport();
+  } else {
+    const row = (v, name) => {
+      const n = logCount(v);
+      return `<button class="nav-item log-folder" data-view="${v}"${v === "all" ? "" : ` data-folder="${v === "unfiled" ? "" : v}"`}>
+        <span class="nav-text">${esc(name)}</span><span class="log-n${v === "unfiled" && n ? " warn" : ""}">${n}</span></button>`;
+    };
+    $("#log").innerHTML = row("all", "All entries") + FOLDERS.map(f => row(f.id, f.name)).join("")
+      + (FOLDERS.length || logCount("unfiled") ? row("unfiled", "Unfiled") : "");
+    $("#log").querySelectorAll("[data-view]").forEach(el => {
+      el.onclick = () => openLog(el.dataset.view === "all" || el.dataset.view === "unfiled" ? el.dataset.view : +el.dataset.view);
+      if (!("folder" in el.dataset)) return;
+      el.ondragover = (ev) => { ev.preventDefault(); el.classList.add("over"); };
+      el.ondragleave = () => el.classList.remove("over");
+      el.ondrop = async (ev) => {
+        ev.preventDefault();
+        el.classList.remove("over");
+        const id = +ev.dataTransfer.getData("text/plain");
+        if (id) await fileEntry(id, el.dataset.folder ? +el.dataset.folder : null);
+      };
+    });
+  }
+  paintLogOn();
+  if (PAGE === "log") renderLogPage();
+}
+
+// The sidebar row for where you are: the log page's own, or the open entry's folder.
+function paintLogOn() {
+  const here = PAGE === "log" ? LOGVIEW : PAGE === "notebook" && EXP ? logViewOf(EXP) : null;
+  $("#log").querySelectorAll("[data-view]").forEach(el => {
+    const on = here !== null && el.dataset.view === String(here);
+    el.classList.toggle("on", on);
+    el.toggleAttribute("aria-current", on);
+  });
+  if (PAGE === "notebook") $("#crumb-page").textContent = EXP ? (FOLDERS.find(f => f.id === EXP.folder_id)?.name || "Unfiled") : "Research log";
+}
+
+async function fileEntry(id, folderId) {
+  await api(`/experiments/${id}/folder`, "PUT", { folder_id: folderId });
+  [LOG, FOLDERS] = await Promise.all([api(`/projects/${PROJECT.id}/experiments`), api(`/projects/${PROJECT.id}/folders`)]);
+  if (EXP && EXP.id === id) EXP.folder_id = folderId;
+  renderLog();
+}
+
+async function openLog(view) {
+  LOGVIEW = view === "all" || view === "unfiled" || FOLDERS.some(f => f.id === view) ? view : "all";
+  if (PAGE !== "log") await setPage("log");
+  else { renderLogPage(); paintLogOn(); }
+  $("#todoview").scrollTop = 0;
+}
+
+function wireImport() {
+  const idrop = $("#import-drop");
+  if (!idrop) return;
+  const ifile = $("#import-file");
+  const run = async (f) => {
+    idrop.innerHTML = `${SPIN} bringing it in`;
+    try {
+      const out = await B.importOldNotebook(JSON.parse(await f.text()));
+      const projects = await api("/projects");
+      PROJECT = projects.find((p) => p.imported) || projects[0];
+      EXP = null;
+      await refreshList();
+      paintChain();
+      if (out.papers_without_files) {
+        $("#modal-body").innerHTML = `<h2>Your notebook is back</h2><p class="small">${out.experiments} entries in
+          ${out.folders} folders. ${out.papers_without_files} uploaded file${out.papers_without_files > 1 ? "s" : ""} came across as a
+          record only; drop the PDF or data file in again to attach it.</p>`;
+        modal.showAsDialog();
+      }
+    } catch (e) {
+      idrop.innerHTML = "Bring in my old notebook";
+      $("#import-err").textContent = e.message;
+    }
+  };
+  idrop.onclick = () => ifile.click();
+  idrop.ondragover = (e) => { e.preventDefault(); idrop.classList.add("over"); };
+  idrop.ondragleave = () => idrop.classList.remove("over");
+  idrop.ondrop = (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) run(e.dataTransfer.files[0]); };
+  ifile.onchange = () => ifile.files[0] && run(ifile.files[0]);
+}
+
+// An entry's state on the log page: Running until a reading is saved, To check until its outcome is in.
+function logState(e) {
+  const c = (e.commitments || [])[(e.commitments || []).length - 1];
+  if (!c) return ["Running", ""];
+  return c.resolution && c.resolution.verdict !== "unresolved" ? ["Done", ""] : ["To check", "warn"];
+}
+
+// The log page: one folder, All entries or Unfiled, as one bordered list.
+function renderLogPage() {
+  const v = LOGVIEW, folder = FOLDERS.find(f => f.id === v);
+  const unfiled = v === "unfiled";
+  const list = v === "all" ? LOG : unfiled ? LOG.filter(e => !FOLDERS.some(f => f.id === e.folder_id)) : LOG.filter(e => e.folder_id === v);
+  const title = folder ? folder.name : unfiled ? "Unfiled" : "All entries";
+  const fidx = unfiled ? filingIndex(FOLDERS, LOG) : null;
+  const sugg = new Map(unfiled ? list.map(e => [e.id, suggestFolder(e, FOLDERS, LOG, fidx)]) : []);
+  const trash = (e) => `<button class="trash" data-delexp="${e.id}" title="Delete this entry" aria-label="Delete this entry">${TRASH}</button>`;
+  const ctxLine = (e) => {
+    const c = Object.entries(e.context || {}).filter(([, x]) => String(x ?? "").trim()).slice(0, 2)
+      .map(([k, x]) => `${k.charAt(0).toUpperCase()}${k.slice(1)} ${x}`);
+    return c.map(esc).concat(`<span class="mono">${esc(e.created_at.slice(0, 10))}</span>`).join(" · ");
+  };
+  const row = (e) => {
+    if (unfiled) {
+      const s = sugg.get(e.id);
+      return `<div class="bn-row lg-row lg-unfiled" draggable="true" data-open="${e.id}" role="button" tabindex="0">
+        <span class="bn-name"><span>${esc(e.title)}</span><span class="lg-sub">${ctxLine(e)}</span></span>
+        ${s ? `<button class="chip lg-sugg" data-file="${e.id}" data-to="${s.id}" title="File in ${esc(s.name)}">${esc(s.name)}</button>` : "<span></span>"}
+        <span class="lg-other"><button class="quiet sm" data-other="${e.id}">Other</button></span>
+      </div>`;
+    }
+    const [st, cls] = logState(e);
+    return `<div class="bn-row lg-row" draggable="true" data-open="${e.id}" role="button" tabindex="0">
+      <span class="bn-name"><span>${esc(e.title)}</span>${e.question ? `<span class="lg-sub">${esc(e.question)}</span>` : ""}</span>
+      <span class="lg-state ${cls}">${st}</span>
+      <span class="lg-date mono">${esc(e.created_at.slice(0, 10))}</span>
+      ${trash(e)}
     </div>`;
   };
+  const acts = unfiled ? (list.length ? `<button class="quiet sm" id="lg-file-all"${[...sugg.values()].some(Boolean) ? "" : " disabled"}>File all</button>` : "")
+    : `<div class="row">${folder ? `<button class="quiet sm" id="lg-remove">Remove</button><button class="quiet sm" id="lg-rename">Rename</button>` : ""}<button class="sm" id="lg-new">New entry</button></div>`;
+  $("#todoview").innerHTML = `<div class="td-wrap lg-page"><div class="bn">
+    <div class="bn-head"><h2>${esc(title)}</h2>${acts}</div>
+    ${folder ? `<div class="err" id="lg-err" role="alert" hidden></div>` : ""}
+    ${list.length ? `<div class="bn-list">${list.map(row).join("")}</div>`
+      : `<p class="small muted">${unfiled ? "Nothing unfiled." : "Nothing here yet."}</p>`}
+  </div></div>`;
+  wireLogPage();
+}
 
-  let html = "";
-  for (const f of FOLDERS) {
-    const items = groups.get(f.id) || [];
-    html += `<div class="drop-zone" data-folder="${f.id}">
-      <div class="folder-head"><span>${esc(f.name)}</span>
-        <button class="link" data-delf="${f.id}">remove</button></div>
-      ${items.length ? items.map(item).join("")
-        : `<div class="drop-empty"></div>`}
-    </div>`;
-  }
-  const loose = groups.get(null) || [];
-  if (FOLDERS.length || loose.length) {
-    html += `<div class="drop-zone" data-folder="">
-      ${FOLDERS.length ? `<div class="folder-head"><span>Unfiled</span></div>` : ""}
-      ${loose.length ? loose.map(item).join("")
-        : `<div style="padding:10px 16px" class="tiny muted">Nothing unfiled.</div>`}
-    </div>`;
-  }
-  $("#log").innerHTML = html || `<div style="padding:16px" class="small muted">Nothing yet.
-    <div class="drop" id="import-drop" style="margin-top:12px">Bring in my old notebook<br>
-      <span class="tiny">benchcraft-export.json</span></div>
-    <input type="file" id="import-file" accept="application/json,.json" style="display:none">
-    <div class="err tiny" id="import-err"></div></div>`;
-  const idrop = $("#import-drop");
-  if (idrop) {
-    const ifile = $("#import-file");
-    const run = async (f) => {
-      idrop.innerHTML = `${SPIN} bringing it in`;
-      try {
-        const out = await B.importOldNotebook(JSON.parse(await f.text()));
-        const projects = await api("/projects");
-        PROJECT = projects.find((p) => p.imported) || projects[0];
-        EXP = null;
-        await refreshList();
-        paintChain();
-        if (out.papers_without_files) {
-          $("#modal-body").innerHTML = `<h2>Your notebook is back</h2><p class="small">${out.experiments} entries in
-            ${out.folders} folders. ${out.papers_without_files} uploaded file${out.papers_without_files > 1 ? "s" : ""} came across as a
-            record only; drop the PDF or data file in again to attach it.</p>`;
-          modal.showAsDialog();
-        }
-      } catch (e) {
-        idrop.innerHTML = "Bring in my old notebook";
-        $("#import-err").textContent = e.message;
+function wireLogPage() {
+  const root = $("#todoview");
+  const v = LOGVIEW;
+  root.querySelectorAll("[data-open]").forEach(el => {
+    const go = () => toEntry(+el.dataset.open);
+    el.onclick = (ev) => { if (!ev.target.closest("button, select")) go(); };
+    el.onkeydown = (ev) => { if ((ev.key === "Enter" || ev.key === " ") && ev.target === el) { ev.preventDefault(); go(); } };
+    el.ondragstart = (ev) => { el.classList.add("dragging"); ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", el.dataset.open); };
+    el.ondragend = () => el.classList.remove("dragging");
+  });
+  root.querySelectorAll("[data-delexp]").forEach(el => el.onclick = (ev) => { ev.stopPropagation(); confirmDeleteExperiment(+el.dataset.delexp); });
+  root.querySelectorAll("[data-file]").forEach(el => el.onclick = () => { el.disabled = true; fileEntry(+el.dataset.file, +el.dataset.to); });
+  root.querySelectorAll("[data-other]").forEach(el => el.onclick = () => {
+    const id = +el.dataset.other;
+    el.parentElement.innerHTML = `<select data-pick="${id}" aria-label="Folder"><option value="">Folder</option>
+      ${FOLDERS.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}<option value="new">New folder</option></select>`;
+    const sel = root.querySelector(`[data-pick="${id}"]`);
+    sel.focus();
+    sel.onchange = async () => {
+      if (sel.value === "new") {
+        const name = await askText("Folder name");
+        if (!name) { renderLogPage(); return; }
+        const before = new Set(FOLDERS.map(f => f.id));
+        FOLDERS = await api(`/projects/${PROJECT.id}/folders`, "POST", { name });
+        const made = FOLDERS.find(f => !before.has(f.id));
+        return made ? fileEntry(id, made.id) : renderLog();
       }
+      if (sel.value) fileEntry(id, +sel.value);
     };
-    idrop.onclick = () => ifile.click();
-    idrop.ondragover = (e) => { e.preventDefault(); idrop.classList.add("over"); };
-    idrop.ondragleave = () => idrop.classList.remove("over");
-    idrop.ondrop = (e) => { e.preventDefault(); if (e.dataTransfer.files[0]) run(e.dataTransfer.files[0]); };
-    ifile.onchange = () => ifile.files[0] && run(ifile.files[0]);
+  });
+  const all = $("#lg-file-all");
+  if (all) all.onclick = async () => {
+    all.disabled = true;
+    const picks = [...root.querySelectorAll("[data-file]")].map(b => [+b.dataset.file, +b.dataset.to]);
+    for (const [id, to] of picks) await api(`/experiments/${id}/folder`, "PUT", { folder_id: to });
+    await reloadLog();
+  };
+  const nw = $("#lg-new");
+  if (nw) nw.onclick = () => newEntry(typeof v === "number" ? v : null);
+  const rn = $("#lg-rename");
+  if (rn) rn.onclick = () => renameFolder(v);
+  const rm = $("#lg-remove");
+  if (rm) rm.onclick = () => confirmRemoveFolder(v);
+}
+
+// Renaming has no route of its own: a folder of the new name takes every entry, then the old one goes.
+async function renameFolder(id) {
+  const f = FOLDERS.find(x => x.id === id);
+  if (!f) return;
+  const name = (await askText(`New name for "${f.name}"`) || "").trim();
+  if (!name || name === f.name) return;
+  const fail = (msg) => { const el = $("#lg-err"); if (el) { el.textContent = msg; el.hidden = !msg; } };
+  fail("");
+  let made = null;
+  try {
+    const before = new Set(FOLDERS.map(x => x.id));
+    const after = await api(`/projects/${PROJECT.id}/folders`, "POST", { name });
+    made = after.find(x => !before.has(x.id));
+    if (!made) throw new Error("the new folder was not made.");
+    for (const e of LOG.filter(x => x.folder_id === id)) await api(`/experiments/${e.id}/folder`, "PUT", { folder_id: made.id });
+    await api(`/folders/${id}`, "DELETE");
+  } catch (err) {
+    // Show what is now true (a half-done rename leaves both folders), then the error.
+    await reloadLog().catch(() => {});
+    fail(`Could not rename: ${err.message || err}`);
+    return;
   }
+  LOGVIEW = made.id;
+  if (EXP && EXP.folder_id === id) EXP.folder_id = made.id;
+  await reloadLog();
+}
 
-  $("#log").querySelectorAll(".log-item[data-id]").forEach(el =>
-    el.onclick = (ev) => {
-      if (ev.target.closest(".trash")) return;
-      if (PAGE !== "notebook") setPage("notebook");
-      openExperiment(+el.dataset.id);
-    });
-  $("#log").querySelectorAll("[data-delexp]").forEach(el => el.onclick = async (ev) => {
-    ev.stopPropagation();
-    confirmDeleteExperiment(+el.dataset.delexp);
-  });
-  $("#log").querySelectorAll("[data-delf]").forEach(el => el.onclick = async (ev) => {
-    ev.stopPropagation();
-    confirmRemoveFolder(+el.dataset.delf);
-  });
-
-  let dragId = null;
-  $("#log").querySelectorAll(".log-item[data-id]").forEach(el => {
-    el.ondragstart = (ev) => {
-      dragId = +el.dataset.id;
-      el.classList.add("dragging");
-      ev.dataTransfer.effectAllowed = "move";
-      ev.dataTransfer.setData("text/plain", String(dragId));
-    };
-    el.ondragend = () => {
-      dragId = null;
-      el.classList.remove("dragging");
-      $("#log").querySelectorAll(".drop-zone").forEach(z => z.classList.remove("over"));
-    };
-  });
-  $("#log").querySelectorAll(".drop-zone").forEach(zone => {
-    zone.ondragover = (ev) => { ev.preventDefault(); zone.classList.add("over"); };
-    zone.ondragleave = () => zone.classList.remove("over");
-    zone.ondrop = async (ev) => {
-      ev.preventDefault();
-      zone.classList.remove("over");
-      const id = dragId || +ev.dataTransfer.getData("text/plain");
-      if (!id) return;
-      const fid = zone.dataset.folder ? +zone.dataset.folder : null;
-      await api(`/experiments/${id}/folder`, "PUT", { folder_id: fid });
-      LOG = await api(`/projects/${PROJECT.id}/experiments`);
-      FOLDERS = await api(`/projects/${PROJECT.id}/folders`);
-      renderLog();
-    };
-  });
+// New entry works from any page: it leaves a tool page, Today or the log for the entry view first.
+// The entry that was open steps away, so the crumb, the sidebar and the panel do not still show it.
+async function newEntry(folderId = null) {
+  const into = folderId ?? (PAGE === "log" && typeof LOGVIEW === "number" ? LOGVIEW : null);
+  const tool = document.querySelector(".workspace > dialog.tool-page");
+  if (tool?.open) tool.close();
+  leaveEntry();
+  if (PAGE !== "notebook") await setPage("notebook");
+  renderNewExperiment(undefined, into);
+}
+function leaveEntry() {
+  EXP = null;
+  MATCHES = [];
+  renderStages();
+  paintLogOn();
+  renderRail();
 }
 
 function renderStages() {
@@ -284,9 +410,8 @@ async function openExperiment(id) {
   const other = !EXP || EXP.id !== id;
   if (other) ETAB = "overview";
   [EXP, CONTACTS, QUESTIONS] = await Promise.all([api(`/experiments/${id}`), api(`/projects/${PROJECT.id}/contacts`), api(`/projects/${PROJECT.id}/questions`)]);
-  document.querySelectorAll(".log-item[data-id]").forEach(el =>
-    el.classList.toggle("on", +el.dataset.id === id));
   render();
+  paintLogOn();
   if (other) $("#main").scrollTop = 0;
   renderStages();
   refreshRailData();
@@ -310,7 +435,7 @@ async function refreshRailData() {
 }
 
 async function reloadLog() {
-  LOG = await api(`/projects/${PROJECT.id}/experiments`);
+  [LOG, FOLDERS] = await Promise.all([api(`/projects/${PROJECT.id}/experiments`), api(`/projects/${PROJECT.id}/folders`)]);
   renderLog();
 }
 
@@ -331,7 +456,7 @@ function entryHead(c) {
   return `<div class="entry-head">
     <div class="eh-top">
       <div class="eh-title"><h2>${esc(EXP.title)}</h2>${EXP.question ? `<div class="eh-q">${esc(EXP.question)}</div>` : ""}<div class="eh-sum">${sum}</div></div>
-      <div class="entry-acts"><div class="row"><button class="ghost sm" id="btn-history">History</button><button class="sm" id="btn-addnote">Add note</button></div></div>
+      <div class="entry-acts"><div class="row"><button class="ghost sm" id="btn-history">History</button><button class="${ETAB === "reading" ? "ghost " : ""}sm" id="btn-addnote">Add note</button></div></div>
     </div>
     <div class="set-tabs etabs" role="tablist">${ETABS.map(([id, l]) => `<button role="tab" data-etab-go="${id}" aria-selected="${ETAB === id}" class="${ETAB === id ? "on" : ""}">${l}${count[id] ? ` <span class="etab-n">${count[id]}</span>` : ""}</button>`).join("")}</div>
   </div>`;
@@ -366,6 +491,8 @@ function showEntryTab(id, focus = false) {
   ETAB = id;
   $("#main").querySelectorAll("[data-etab]").forEach(el => { el.hidden = el.dataset.etab !== id; });
   $("#main").querySelectorAll(".etabs [data-etab-go]").forEach(b => { b.classList.toggle("on", b.dataset.etabGo === id); b.setAttribute("aria-selected", String(b.dataset.etabGo === id)); });
+  // The Reading tab has its own main action, so Add note steps back there.
+  $("#btn-addnote")?.classList.toggle("ghost", id === "reading");
   $("#main").scrollTop = 0;
   if (!focus) return;
   const box = $(`[data-etab="${id}"]`);
@@ -405,7 +532,7 @@ function render() {
         ? EXP.notes.filter(n => n.source !== "protocol").map(n => `
             <div class="notes-row small">
               <div>${withHighlights(n.body)}
-                <span class="muted tiny">${n.source === "voice" ? "dictated, " : ""}${n.created_at.slice(0, 10)}</span>
+                <span class="muted tiny">${n.source === "voice" ? "dictated, " : ""}${shortDate(n.created_at)}</span>
                 ${(n.used || []).length ? `<div class="usechips">${n.used.map(u => `<span class="usechip" title="${u.counted ? "taken off the shelf" : "logged; the units do not match the bottle, so stock was not changed"}">&minus;${u.amount} ${esc(u.unit)} ${esc(u.name)}</span>`).join("")}</div>` : ""}
               </div>
               <button class="trash" data-delnote="${n.id}" title="Delete this note">${TRASH}</button>
@@ -429,7 +556,7 @@ function render() {
     ${(EXP.cell_events || []).length ? `<div class="card"><h3>Cell lines</h3>
       ${EXP.cell_events.map(e => `<div class="small" style="margin-bottom:5px"><strong>${esc(e.line_name)}</strong>
         ${esc(e.type)}${e.passage ? `, P${esc(e.passage)}` : ""}${e.note ? `, ${esc(e.note)}` : ""}
-        <span class="muted tiny">${esc(e.date || e.created_at.slice(0, 10))}</span></div>`).join("")}</div>` : ""}`)}
+        <span class="muted tiny">${esc(shortDate(e.date || e.created_at))}</span></div>`).join("")}</div>` : ""}`)}
     ${sec("advice", renderAdvice())}
     ${sec("figures", `${renderFigures()}${renderDatasets()}${renderLinkedPapers()}`)}
     ${sec("reading", `${renderReading(c)}${c ? renderResolution(c, resp) : ""}${renderSecondOpinion()}`)}
@@ -443,7 +570,7 @@ function renderCommitment(c) {
   return `<div class="commitcard">
     <div class="hd">
       <span class="l">My reading</span>
-      <span class="p">${c.locked_at.slice(0, 10)}</span>
+      <span class="p">${shortDate(c.locked_at)}</span>
     </div>
     <div style="font-size:15.5px;line-height:1.6">${withHighlights(c.interpretation)}</div>
     ${c.confidence != null ? `<div class="meter">
@@ -467,7 +594,7 @@ function renderCommitment(c) {
 }
 
 function renderDatasets() {
-  const ds = EXP.datasets || [];
+  const ds = (EXP.datasets || []).filter(d => d.kind !== FIG.FIGURE_KIND);
   if (!ds.length) return "";
   return `<div class="card">
     <h3>Data from this run</h3>
@@ -480,7 +607,7 @@ function renderDatasets() {
 }
 
 // Advice from anyone, weighed by its reasons rather than by who gave it.
-const SOURCE_LABEL = { supervisor: "supervisor", peer: "peer", paper: "paper", protocol: "protocol", model: "model", other: "other" };
+const SOURCE_LABEL = { supervisor: "Supervisor", peer: "Peer", paper: "Paper", protocol: "Protocol", model: "Model", other: "Other" };
 function renderAdvice() {
   const list = EXP.advice || [];
   const opt = (a, v, l) => `<button class="wt ${a.stance === v ? "on" : ""}" data-adv="${a.id}" data-stance="${v}">${l}</button>`;
@@ -488,7 +615,7 @@ function renderAdvice() {
     <h3>Advice</h3>
     ${list.map(a => `<div class="adv">
       <div class="row" style="gap:8px;flex-wrap:wrap"><span class="pill">${esc(SOURCE_LABEL[a.source_type] || a.source_type)}</span>${a.source_name ? `<span class="small"><strong>${esc(a.source_name)}</strong></span>` : ""}
-        <span class="tiny muted">${a.created_at.slice(0, 10)}</span><span style="flex:1"></span><button class="link" data-advrm="${a.id}">remove</button></div>
+        <span class="tiny muted">${shortDate(a.created_at)}</span><span style="flex:1"></span><button class="link" data-advrm="${a.id}">remove</button></div>
       <div style="margin-top:4px">${esc(a.said)}</div>
       ${a.their_reason ? `<div class="small muted">Their reason: ${esc(a.their_reason)}</div>` : `<div class="tiny muted">No reason given with it.</div>`}
       <div class="weigh">
@@ -508,29 +635,140 @@ function renderAdvice() {
   </div>`;
 }
 
-// Figures pulled from GitHub through the helper on this Mac.
+// Figures: images and microscope files added from this computer (kept as data files of kind
+// "figure"), and figures pulled from GitHub through the helper on this Mac.
+let FIG_ADVICE = null;  // { eid, busy, err, panels, papers } for the open entry, until saved or dismissed
+const figFiles = () => (EXP.datasets || []).filter(d => d.kind === FIG.FIGURE_KIND);
 function renderFigures() {
-  const figs = EXP.figures || [];
+  const figs = EXP.figures || [], files = figFiles();
+  const adv = FIG_ADVICE && FIG_ADVICE.eid === EXP.id ? FIG_ADVICE : null;
+  const fileFig = (d) => `<figure class="fig">
+      ${FIG.isImage(d.filename) && d.asset_id ? `<img src="${esc(B.fileUrl(d))}" alt="${esc(d.label || d.filename)}" loading="lazy" data-figimg>` : ""}
+      <div class="fig-file" ${FIG.isImage(d.filename) && d.asset_id ? "hidden" : ""}><span>${esc(d.filename)}</span><span>${esc(FIG.typeOf(d.filename) || d.filename)} · ${FIG.sizeLabel(d.size_bytes)}</span></div>
+      <figcaption><input data-dscap="${d.id}" value="${esc(d.label || "")}" aria-label="Caption">
+        <div class="tiny muted"><span class="fig-name">${esc(d.filename)}</span>
+        <button class="link" data-dsrm="${d.id}">remove</button></div></figcaption></figure>`;
   return `<div class="card">
     <div class="row" style="justify-content:space-between"><h3 style="margin:0">Figures</h3>
-      <button class="ghost sm" id="fig-add">+ From GitHub</button></div>
-    ${figs.length ? `<div class="figs">${figs.map(f => `<figure class="fig">
+      <div class="row">${AI && (figs.length || files.length) ? `<button class="ai sm" id="fig-advice" ${adv && adv.busy ? "disabled" : ""}>${adv && adv.busy ? SPIN : ""}Suggest a layout</button>` : ""}
+      <button class="ghost sm" id="fig-add">+ Add</button></div></div>
+    ${figs.length || files.length ? `<div class="figs">${files.map(fileFig).join("")}${figs.map(f => `<figure class="fig">
       <img src="${esc(B.figureUrl(f))}" alt="${esc(f.caption)}" loading="lazy">
       <figcaption><input data-figcap="${f.id}" value="${esc(f.caption)}" aria-label="Caption">
         <div class="tiny muted">${f.url ? `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.repo.split("/")[1])}/${esc(f.path)}</a>` : esc(f.path)}
         <button class="link" data-figrm="${f.id}">remove</button></div></figcaption></figure>`).join("")}</div>`
       : `<p class="tiny muted" style="margin-top:6px">None yet.</p>`}
+    ${adv && adv.err ? `<div class="err">${esc(adv.err)}</div>` : ""}
+  </div>
+  ${AI && adv && adv.panels ? renderFigAdvice(adv) : ""}`;
+}
+
+function renderFigAdvice(a) {
+  return `<div class="ai-block fa">
+    <div class="who">Agentic assistance · Layout</div>
+    <div class="fa-panels">${a.panels.map(p => `<span class="fa-k">${esc(p.label)}</span><span>${esc(p.text)}</span>`).join("")}</div>
+    ${a.papers.length ? `<div class="fa-sub">From similar papers</div>
+      <div class="bn-list fa-papers">${a.papers.map(p => `<button class="bn-row" data-openc="${esc(p.key)}">
+        <span class="bn-name"><span>${esc(p.line)}</span>${p.figure ? `<span class="fa-fig">${esc(p.figure)}</span>` : ""}</span>
+        <span class="bn-loc">${esc(p.source)}</span></button>`).join("")}</div>` : ""}
+    <div class="fa-acts"><button class="ghost sm" id="fa-save">Save to notes</button><button class="quiet sm" id="fa-dismiss">Dismiss</button></div>
   </div>`;
 }
 
-async function pickFigure() {
-  modal.classList.add("wide");
-  $("#modal-body").innerHTML = `<h2>Figures from GitHub</h2><p class="small muted">${SPIN} loading your repositories</p>`;
-  modal.showModal();
+// Layout advice from the chosen model, citing papers on the entry's reading list.
+async function suggestLayout() {
+  const eid = EXP.id;
+  FIG_ADVICE = { eid, busy: true };
+  render();
+  try {
+    const papers = (await Promise.all((EXP.papers || []).map(p => api(`/papers/${encodeURIComponent(p.zotero_key)}`)
+      .then(r => ({ key: p.zotero_key, item: r.item, digest: r.digest })).catch(() => null)))).filter(Boolean);
+    const out = await B.askJSON(FIG.layoutInput(EXP, papers), FIG.checkLayout);
+    FIG_ADVICE = { eid, ...FIG.cleanLayout(out, papers) };
+  } catch (e) { FIG_ADVICE = { eid, err: e.message }; }
+  if (EXP && EXP.id === eid) render();
+}
+
+// Add figure: From file (images and microscope files, stored whole) or From GitHub.
+// One close listener for the dialog, however often Add figure redraws: it frees the preview.
+let figRevoke = null;
+modal.addEventListener("close", () => { const f = figRevoke; figRevoke = null; if (f) f(); });
+function addFigure(mode = "file") {
+  const eid = EXP.id;
+  let file = null, url = "";
+  const head = `<div class="fa-head"><h2>Add figure</h2>
+    <div class="chips lab-tabs" role="tablist">
+      <span class="chip fz-tab ${mode === "file" ? "on" : ""}" role="tab" tabindex="0" aria-selected="${mode === "file"}" data-figmode="file">From file</span>
+      <span class="chip fz-tab ${mode === "github" ? "on" : ""}" role="tab" tabindex="0" aria-selected="${mode === "github"}" data-figmode="github">From GitHub</span>
+    </div></div>`;
+  const wireHead = () => $("#modal-body").querySelectorAll("[data-figmode]").forEach(t => {
+    const go = () => { if (t.dataset.figmode !== mode) { if (url) URL.revokeObjectURL(url); addFigure(t.dataset.figmode); } };
+    t.onclick = go;
+    t.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
+  });
+  const acts = (add) => `<div class="fa-foot"><button class="quiet" data-close>Cancel</button>${add ? `<button id="fa-add" ${file && !FIG.fileProblem(file.name, file.size) ? "" : "disabled"}>Add</button>` : ""}</div>`;
+  if (!modal.open || modal.dataset.overlay !== "1") modal.showAsDialog();
+  figRevoke = () => { if (url) URL.revokeObjectURL(url); };
+  if (mode === "github") { $("#modal-body").innerHTML = `${head}<div id="fa-gh"></div>${acts(false)}`; wireHead(); pickFigure($("#fa-gh")); return; }
+
+  const draw = (err = "") => {
+    const problem = file ? FIG.fileProblem(file.name, file.size) : "";
+    const micro = file && FIG.isMicroscopy(file.name);
+    $("#modal-body").innerHTML = `${head}
+      ${file ? `<div class="fa-file">
+          <div><div class="fa-fname">${esc(file.name)}</div><div class="fa-ftype">${esc(FIG.typeOf(file.name) || "Unknown type")} · ${FIG.sizeLabel(file.size)}</div>
+          ${problem || err ? `<div class="err">${esc(problem || err)}</div>` : ""}</div>
+          <button class="quiet sm" id="fa-change">Change</button></div>
+        <div class="fa-body ${micro || problem ? "solo" : ""}">
+          ${micro || problem ? "" : `<div class="fa-prev"><img id="fa-img" src="${esc(url)}" alt=""></div>`}
+          <div><label for="fa-cap">Caption</label><input id="fa-cap" value="${esc(FIG.captionFrom(file.name))}"></div>
+        </div>`
+      : `<div class="drop fa-drop" id="fa-drop" tabindex="0" role="button">Choose a file</div>`}
+      <input type="file" id="fa-input" accept="${FIG.FIGURE_ACCEPT}" hidden>
+      ${acts(true)}`;
+    wireHead();
+    const input = $("#fa-input");
+    const choose = (f) => { if (!f) return; if (url) URL.revokeObjectURL(url); file = f; url = FIG.isImage(f.name) ? URL.createObjectURL(f) : ""; draw(); };
+    input.onchange = () => choose(input.files[0]);
+    const drop = $("#fa-drop");
+    if (drop) {
+      drop.onclick = () => input.click();
+      drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } };
+      drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+      drop.ondragleave = () => drop.classList.remove("over");
+      drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); choose(e.dataTransfer.files[0]); };
+    }
+    const change = $("#fa-change");
+    if (change) change.onclick = () => input.click();
+    // A TIFF most browsers cannot draw: no preview, just the caption.
+    const img = $("#fa-img");
+    if (img) img.onerror = () => { img.closest(".fa-prev").remove(); $("#modal-body .fa-body").classList.add("solo"); };
+    const add = $("#fa-add");
+    if (add) add.onclick = async () => {
+      const cap = $("#fa-cap").value.trim();
+      add.disabled = true; add.innerHTML = `${SPIN}Add`;
+      try {
+        const out = await B.uploadDataset(eid, file, FIG.FIGURE_KIND);
+        let e = out.experiment;
+        if (cap) {
+          await api(`/datasets/${out.dataset_id}`, "PUT", { kind: FIG.FIGURE_KIND, label: cap, notes: "" });
+          e = await api(`/experiments/${eid}`);
+        }
+        if (EXP && EXP.id === eid) EXP = e;
+        modal.close(); render();
+      } catch (er) { draw(er.message || "Could not add that file."); }
+    };
+  };
+  draw();
+}
+
+// The GitHub side of Add figure: pick a repository, then an image in it.
+async function pickFigure(box) {
+  box.innerHTML = `<p class="small muted">${SPIN} loading your repositories</p>`;
   let repos;
   try { repos = await api("/github/repos"); }
-  catch (e) { $("#modal-body").innerHTML = `<h2>Figures from GitHub</h2><div class="err">${esc(e.message)}</div>`; return; }
-  $("#modal-body").innerHTML = `<h2>Figures from GitHub</h2>
+  catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  box.innerHTML = `
     <div class="row" style="flex-wrap:wrap">
       <select id="gh-repo" style="flex:1;min-width:180px">${repos.map(r => `<option value="${esc(r.full_name)}">${esc(r.name)}${r.private ? " (private)" : ""}</option>`).join("")}</select>
       <input id="gh-filter" placeholder="filter, e.g. figures/ or umap" style="flex:1;min-width:180px">
@@ -600,7 +838,7 @@ function renderInk() {
       ${notes.map(n => `<div class="inknote">
         <button class="link rm" data-rmink="${n.id}">remove</button>
         ${inkSvg(n)}
-        <div class="tiny muted" style="padding:2px 4px 0">${n.created_at.slice(0, 10)}</div>
+        <div class="tiny muted" style="padding:2px 4px 0">${shortDate(n.created_at)}</div>
       </div>`).join("")}
     </div>` : ""}`;
 }
@@ -715,10 +953,10 @@ function renderCommitForm() {
       <div class="row" style="gap:14px">
         <label class="tiny" style="margin:0;font-weight:400;white-space:nowrap">
           <input type="checkbox" id="opt-guided" ${PREFS.guided ? "checked" : ""}
-            style="width:auto"> prompts</label>
+            style="width:auto"> Prompts</label>
         <label class="tiny" style="margin:0;font-weight:400;white-space:nowrap">
           <input type="checkbox" id="opt-conf" ${PREFS.confidence ? "checked" : ""}
-            style="width:auto"> confidence</label>
+            style="width:auto"> Confidence</label>
       </div>
     </div>
 
@@ -731,7 +969,7 @@ function renderCommitForm() {
       <textarea id="f-interpretation" rows="3"></textarea>
       <label>What result would change your mind?</label>
       <textarea id="f-disconfirming" rows="2"></textarea>
-      <label>What should the next experiment be? <span class="hint">Optional.</span></label>
+      <label>What should the next experiment be?</label>
       <textarea id="f-next" rows="2"></textarea>`
     : `
       <label>Aim</label>
@@ -741,9 +979,9 @@ function renderCommitForm() {
       <label>Conclusions</label>
       <textarea id="f-interpretation" rows="4" placeholder="what you make of it"></textarea>`}
 
-    <label>What surprised me <span class="hint">Optional.</span></label>
+    <label>What surprised me</label>
     <textarea id="f-surprise" rows="2"></textarea>
-    <label>What is particular about this run <span class="hint">Optional.</span></label>
+    <label>What is particular about this run</label>
     <textarea id="f-particular" rows="2"></textarea>
 
     ${PREFS.confidence ? `
@@ -775,7 +1013,7 @@ function renderSecondOpinion() {
   if (!AI && !all.length) return "";
   return `${all.map(({ ch, c, resp }) => c ? renderChallenge(ch, c, resp) : renderOpinionOnly(ch)).join("")}
     ${AI ? `<div class="card"><div class="row" style="flex-wrap:wrap">
-      <button class="ai" id="btn-second">Get a second opinion</button></div>
+      <button class="ai" id="btn-second">Second opinion</button></div>
       ${EXP.question ? "" : `<div class="tiny" style="color:var(--amber);margin-top:6px">This entry has no question yet. <button class="link" id="btn-addq">add the question</button></div>`}
       <div class="err" id="second-err"></div></div>` : ""}`;
 }
@@ -972,7 +1210,7 @@ function renderResolution(c, resp) {
       <option value="overturned">It was overturned</option>
       <option value="unresolved" ${r ? "selected" : ""}>Still don't know</option>
     </select>
-    <label>What settled it? <span class="hint">Optional.</span></label>
+    <label>What settled it?</label>
     <textarea id="v-notes" rows="2">${r ? esc(r.notes) : ""}</textarea>
     <div class="form-acts"><button id="btn-verdict">Record outcome</button></div>
     <div class="err" id="v-err"></div>
@@ -1156,7 +1394,7 @@ function renderRefRail() {
             <button class="link" data-unmark="${h.id}">remove</button>
           </div>`).join("")}
         </div>` : ""}
-      ${AI ? `<button class="ghost" id="g-detect" style="margin-top:18px;width:100%">Scan this record for terms</button>` : ""}
+      ${AI ? `<button class="ghost" id="g-detect" style="margin-top:18px;width:100%">Find terms</button>` : ""}
       <div class="err tiny" id="g-err"></div>
       <div style="margin-top:16px">
         <h3>Add your own</h3>
@@ -1166,8 +1404,6 @@ function renderRefRail() {
           <button class="ghost" id="g-add">Add</button>
         </div>
       </div>
-      ${GLOSS.length > shown.length ? `<div class="tiny muted" style="margin-top:14px">
-        ${GLOSS.length - shown.length} more in the project glossary, not mentioned here.</div>` : ""}
     </div>`;
 
   $("#rail").querySelectorAll("[data-term]").forEach(el => el.onclick = () => {
@@ -1188,7 +1424,7 @@ function renderRefRail() {
       MATCHES = await api(`/projects/${PROJECT.id}/glossary/matches/${EXP.id}`);
       renderRail();
     } catch (err) {
-      b.disabled = false; b.textContent = "Scan this record for terms";
+      b.disabled = false; b.textContent = "Find terms";
       $("#g-err").textContent = err.message;
     }
   };
@@ -1287,7 +1523,7 @@ function memoTime(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return "";
   return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
     : d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
@@ -2215,7 +2451,31 @@ function wire(c, ch) {
   });
 
   const figAdd = $("#fig-add");
-  if (figAdd) figAdd.onclick = pickFigure;
+  if (figAdd) figAdd.onclick = () => addFigure();
+  const figAdv = $("#fig-advice");
+  if (figAdv) figAdv.onclick = suggestLayout;
+  const faSave = $("#fa-save");
+  if (faSave) faSave.onclick = async () => {
+    faSave.disabled = true;
+    try { EXP = await api(`/experiments/${EXP.id}/notes`, "POST", { body: FIG.layoutNote(FIG_ADVICE), source: "model" }); FIG_ADVICE = null; render(); }
+    catch (e) { faSave.disabled = false; FIG_ADVICE.err = e.message; render(); }
+  };
+  const faDismiss = $("#fa-dismiss");
+  if (faDismiss) faDismiss.onclick = () => { FIG_ADVICE = null; render(); };
+  $("#main").querySelectorAll("img[data-figimg]").forEach(img => {
+    const off = () => { img.hidden = true; img.nextElementSibling.hidden = false; };
+    if (img.complete && !img.naturalWidth) off(); else img.onerror = off;
+  });
+  $("#main").querySelectorAll("[data-dscap]").forEach(el => el.onchange = async () => {
+    const d = figFiles().find(x => x.id === +el.dataset.dscap);
+    if (!d) return;
+    await api(`/datasets/${d.id}`, "PUT", { kind: d.kind, label: el.value.trim() || d.label, notes: d.notes || "" });
+    EXP = await api(`/experiments/${EXP.id}`);
+  });
+  $("#main").querySelectorAll("[data-dsrm]").forEach(el => el.onclick = async () => {
+    if (!el.dataset.sure) { el.dataset.sure = "1"; el.textContent = "click again to remove"; return; }
+    EXP = await api(`/datasets/${el.dataset.dsrm}`, "DELETE"); render();
+  });
   $("#main").querySelectorAll("[data-figcap]").forEach(el => el.onchange = async () => { EXP = await api(`/figures/${el.dataset.figcap}`, "PUT", { caption: el.value }); });
   $("#main").querySelectorAll("[data-figrm]").forEach(el => el.onclick = async () => {
     if (!el.dataset.sure) { el.dataset.sure = "1"; el.textContent = "click again to remove"; return; }
@@ -2271,7 +2531,7 @@ function wire(c, ch) {
         : await api(`/experiments/${EXP.id}/challenge`, "POST");
       render(); paintChain();
     } catch (e) {
-      second.disabled = false; second.textContent = "Get a second opinion";
+      second.disabled = false; second.textContent = "Second opinion";
       $("#second-err").textContent = e.message;
     }
   };
@@ -2308,7 +2568,7 @@ function wire(c, ch) {
 
 let CTX_TPL = "blank";
 
-function renderNewExperiment(parentId) {
+function renderNewExperiment(parentId, folderId = null) {
   CTX_TPL = "blank";
   CTX = [["", ""]];
   const valueListId = (i) => `vals-${i}`;
@@ -2335,7 +2595,7 @@ function renderNewExperiment(parentId) {
     <textarea id="n-question" rows="2"></textarea>
     ${FOLDERS.length ? `<label>Folder</label>
       <select id="n-folder"><option value="">Unfiled</option>
-        ${FOLDERS.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}
+        ${FOLDERS.map(f => `<option value="${f.id}"${f.id === folderId ? " selected" : ""}>${esc(f.name)}</option>`).join("")}
       </select>` : ""}
     <label>Experimental context</label>
     <datalist id="ctx-keys">
@@ -2411,13 +2671,7 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
   else renderRail();
 });
 
-// New entry works from any page: it leaves a tool page or Today for the notebook first.
-$("#btn-new").onclick = async () => {
-  const tool = document.querySelector(".workspace > dialog.tool-page");
-  if (tool?.open) tool.close();
-  if (PAGE !== "notebook") await setPage("notebook");
-  renderNewExperiment();
-};
+$("#btn-new").onclick = () => newEntry();
 
 $("#btn-pen").onclick = () => {
   if (!EXP) return;
@@ -2429,15 +2683,79 @@ $("#btn-pen").onclick = () => {
 };
 
 $("#btn-folder").onclick = async () => {
-  const name = await askText("Folder name, for example a protocol you run repeatedly:");
+  const name = await askText("Folder name");
   if (!name) return;
+  const before = new Set(FOLDERS.map(f => f.id));
   FOLDERS = await api(`/projects/${PROJECT.id}/folders`, "POST", { name });
+  const made = FOLDERS.find(f => !before.has(f.id));
   renderLog();
+  if (made) openLog(made.id);
 };
 
-$("#btn-brief").onclick = () => showBrief({ PROJECT, EXP, FOLDERS, AI });
+// The brief's Markdown, only the forms it uses: ## and **bold** headings, "- " bullets (a second
+// level by indent), paragraphs, and **bold**, _italic_ and ~~struck~~ inline. Every line is escaped
+// before any tag is added, so nothing the model wrote is read as HTML.
+function briefHtml(md) {
+  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/~~(.+?)~~/g, "<s>$1</s>")
+    .replace(/(^|[\s(])_(\S(?:.*?\S)?)_(?=$|[\s).,;:])/g, "$1<em>$2</em>");
+  let html = "", para = [], depth = 0;
+  const flush = () => { if (para.length) html += `<p>${inline(para.join(" "))}</p>`; para = []; };
+  const close = (to) => { while (depth > to) { html += "</li></ul>"; depth--; } };
+  for (const raw of String(md || "").split("\n")) {
+    const line = raw.replace(/\s+$/, "");
+    if (!line.trim()) { flush(); continue; }
+    const item = /^(\s*)[-*] +(.*)$/.exec(line);
+    if (item) {
+      flush();
+      const level = item[1].replace(/\t/g, "  ").length >= 2 ? 2 : 1;
+      if (level > depth) { while (depth < level) { html += "<ul><li>"; depth++; } }
+      else { close(level); html += "</li><li>"; }
+      html += inline(item[2]);
+      continue;
+    }
+    const head = /^#{1,6} +(.*)$/.exec(line) || /^\*\*(.+?)\*\*$/.exec(line.trim());
+    close(0);
+    if (head) { flush(); html += `<h3>${inline(head[1])}</h3>`; }
+    else para.push(line.trim());
+  }
+  flush(); close(0);
+  return html;
+}
 
-// The decision map: every run as a tree, with claims and open questions on it. Claims open from it.
+// Supervisor brief. What the model wrote is marked as agentic assistance; the runs and claims
+// after it come from the record and are shown as plain text.
+async function openBrief() {
+  modal.classList.remove("wide");
+  $("#modal-body").innerHTML = `<h2>Supervisor brief</h2><p class="small muted">${SPIN} Assembling from your record</p>`;
+  modal.showModal();
+  let markdown;
+  try { ({ markdown } = await api(`/projects/${PROJECT.id}/brief`)); }
+  catch (e) { $("#modal-body").innerHTML = `<h2>Supervisor brief</h2><div class="err">${esc(e.message)}</div>`; return; }
+  const md = String(markdown || "");
+  const cut = md.search(/^## (My runs|Claims and what they rest on)\s*$/m);
+  const said = cut < 0 ? md : md.slice(0, cut), record = cut < 0 ? "" : md.slice(cut);
+  const fromModel = said.trim() && !/nothing to brief on\._\s*$/.test(said.trim());
+  $("#modal-body").innerHTML = `<h2>Supervisor brief</h2>
+    ${fromModel ? `<div class="ai-block"><div class="who">Agentic assistance · Brief</div><div class="brief">${briefHtml(said)}</div></div>`
+      : said.trim() ? `<div class="brief">${briefHtml(said)}</div>` : ""}
+    ${record.trim() ? `<div class="brief">${briefHtml(record)}</div>` : ""}
+    <div class="row" style="margin-top:14px;flex-wrap:wrap">
+      <button id="brief-drive">Save to Google Drive</button>
+      <button class="ghost" id="brief-slides">Make slides</button>
+      <span class="tiny muted" id="brief-msg"></span>
+    </div>`;
+  $("#brief-drive").onclick = async () => {
+    $("#brief-msg").textContent = "Saving…";
+    try {
+      const out = await api(`/projects/${PROJECT.id}/brief/to_drive`, "POST", { markdown: md });
+      $("#brief-msg").innerHTML = out.url ? `Saved. <a href="${esc(out.url)}" target="_blank" rel="noopener">Open in Google Docs</a>` : "Saved to your Drive.";
+    } catch (e) { $("#brief-msg").textContent = e.message; }
+  };
+  $("#brief-slides").onclick = () => openSlides(PROJECT, EXP, FOLDERS, AI);
+}
+$("#btn-brief").onclick = openBrief;
+
+// Decisions: every run as a tree, with its claims under it and the open questions.
 async function toEntry(id) { await setPage("notebook"); await openExperiment(id); }
 const openDecisionMap = () => openMap(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, hereId: EXP ? EXP.id : null });
 $("#btn-map").onclick = openDecisionMap;
@@ -2445,7 +2763,9 @@ $("#btn-map").onclick = openDecisionMap;
 let REAGENTS = [];
 let CONTACTS = [], QUESTIONS = [];
 
-const openBench = () => showBench({
+// Lab features turned off in Settings stay closed, however they are reached (see BenchShell.feature).
+const featureOn = (f) => !window.BenchShell?.feature || window.BenchShell.feature(f);
+const openBench = () => featureOn("bench") && showBench({
   PROJECT, EXP,
   setReagents: (list) => { REAGENTS = list; },
   refresh: async () => {
@@ -2455,7 +2775,7 @@ const openBench = () => showBench({
 });
 
 $("#btn-bench").onclick = openBench;
-$("#btn-freezer").onclick = () => { modal.classList.add("wide"); openFreezer(PROJECT.id, TODO_ON ? null : EXP, async () => { if (EXP && !TODO_ON) { EXP = await api(`/experiments/${EXP.id}`); } }); };
+$("#btn-freezer").onclick = () => { if (!featureOn("freezer")) return; modal.classList.add("wide"); openFreezer(PROJECT.id, TODO_ON ? null : EXP, async () => { if (EXP && !TODO_ON) { EXP = await api(`/experiments/${EXP.id}`); } }); };
 $("#btn-slides").onclick = () => openSlides(PROJECT, TODO_ON ? null : EXP, FOLDERS, AI);
 modal.addEventListener("close", () => {
   if (PROJECT) loadReagents();
@@ -2500,34 +2820,6 @@ async function openHistory() {
     <div class="hist">${rows.map(r => `<div class="hrow ${r.kind}"><span class="hdate">${esc(r.at.slice(0, 16).replace("T", " "))}</span>
       <span class="hwhat">${esc(r.what)}</span>${r.detail ? `<span class="hdetail">${esc(r.detail.slice(0, 220))}</span>` : ""}</div>`).join("")}</div>`;
   modal.showModal();
-}
-
-// Search the whole notebook; entries open in place, other things open their tool.
-function openSearch() {
-  modal.classList.remove("wide");
-  $("#modal-body").innerHTML = `<h2>Search</h2>
-    <input id="sr-q" placeholder="a line, a lot number, a phrase from a note" autocomplete="off">
-    <div id="sr-out" class="sr-out"></div>`;
-  modal.showModal();
-  const q = $("#sr-q");
-  let t = null;
-  q.oninput = () => { clearTimeout(t); t = setTimeout(run, 150); };
-  q.focus();
-  async function run() {
-    const res = await api(`/projects/${PROJECT.id}/search?q=${encodeURIComponent(q.value)}`);
-    $("#sr-out").innerHTML = q.value.trim().length < 2 ? "" : res.length ? res.map((r, i) => `<button class="sr" data-i="${i}">
-      <span class="pill">${esc(r.kind)}</span><span class="sr-t">${esc(r.title)}</span><span class="sr-s">${esc(r.snippet)}</span></button>`).join("")
-      : `<p class="small muted">Nothing matches.</p>`;
-    $("#sr-out").querySelectorAll("[data-i]").forEach(b => b.onclick = async () => {
-      const r = res[+b.dataset.i];
-      modal.close();
-      if (r.experiment_id) { await setPage("notebook"); await openExperiment(r.experiment_id); return; }
-      if (r.tool === "bench") return openBench();
-      if (r.tool === "freezer") return $("#btn-freezer").click();
-      if (r.tool === "todo") return setPage("todo");
-      if (r.tool === "glossary") { TAB = "ref"; renderRail(); }
-    });
-  }
 }
 
 // A short first-run setup: who you are, what you want to get better at, and how much help you want.
@@ -2698,29 +2990,44 @@ async function setPage(page) {
   $(".wrap").hidden = TODO_ON;
   $("#panebar").classList.toggle("off", TODO_ON);
   $("#stages").hidden = TODO_ON;
-  $("#crumb-page").textContent = { notebook: "Notebook", today: "Today", todo: "To-do", voice: "Capture" }[page];
+  $("#crumb-page").textContent = { notebook: "Research log", log: "Research log", today: "Today", todo: "To-do", voice: "Capture" }[page];
   $("#now-title").hidden = TODO_ON;
   document.body.dataset.page = page;
-  for (const [id, p] of [["#pg-notebook", "notebook"], ["#pg-today", "today"], ["#btn-todo", "todo"], ["#pg-voice", "voice"]]) {
+  for (const [id, p] of [["#pg-today", "today"], ["#btn-todo", "todo"], ["#pg-voice", "voice"]]) {
     $(id).classList.toggle("on", p === page);
     $(id).toggleAttribute("aria-current", p === page);
   }
+  paintLogOn();
   $("#btn-pen").hidden = TODO_ON;
+  if (page === "log") renderLogPage();
   if (page === "todo") await showTodos($("#todoview"), PROJECT.id, toEntry);
   if (page === "voice") { renderVoicePage(); refreshVocabulary(); }
   if (page === "today") await showToday($("#todoview"), PROJECT.id, toEntry, (tool) => {
     if (tool === "todo") return setPage("todo");
     if (tool === "bench") return $("#btn-bench").click();
     if (tool === "freezer") return $("#btn-freezer").click();
-    if (tool.startsWith("claims")) return openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, tab: tool === "claims-questions" ? "questions" : "claims" });
-    return openLab(PROJECT.id, null, tool === "lab-bookings" ? "bookings" : undefined);
+    if (tool.startsWith("claims")) return openMap(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry, show: tool === "claims-questions" ? "questions" : "claims" });
+    return openLab(PROJECT.id, null, tool === "lab-bookings" && featureOn("bookings") ? "bookings" : undefined, LAB_NAV);
   });
 }
 $("#btn-todo").onclick = () => setPage("todo");
-$("#pg-notebook").onclick = () => setPage("notebook");
+// The entry's folder in the top bar opens that folder's page.
+$("#crumb-page").addEventListener("click", () => { if (PAGE === "notebook" && EXP && !$(".workspace").classList.contains("paged")) openLog(logViewOf(EXP)); });
 $("#pg-today").onclick = () => setPage("today");
 $("#pg-voice").onclick = () => setPage("voice");
-$("#btn-lab").onclick = () => openLab(PROJECT.id, TODO_ON ? null : EXP);
+// Lab, Protocols opens entries and starts new ones from a protocol.
+const LAB_NAV = {
+  openEntry: toEntry,
+  newEntry: async (tid) => {
+    TEMPLATES = await api("/templates");
+    leaveEntry();
+    await setPage("notebook");
+    renderNewExperiment();
+    const sel = $("#n-tpl");
+    if (sel && TEMPLATES.some(t => t.id === tid)) { sel.value = tid; sel.dispatchEvent(new Event("change")); }
+  },
+};
+$("#btn-lab").onclick = () => openLab(PROJECT.id, TODO_ON ? null : EXP, undefined, LAB_NAV);
 $("#btn-week").onclick = () => showWeek({ PROJECT, setPage, openExperiment, openBench });
 
 // Settings: what Benchcraft connects to, which AI answers, and how the app looks.
@@ -2758,13 +3065,14 @@ async function openSettings() {
   if (KEY_EDIT && keys[KEY_EDIT]) KEY_EDIT = "";
   const spec = KEY_SPEC[KEY_EDIT];
   const keyIn = (sec) => spec && (KEY_EDIT === "zotero" ? "conn" : "ai") === sec ? keyRow(spec) : "";
-  const tabs = [["connections", "Connections"], ["theme", "Theme"]];
+  const tabs = [["connections", "Connections"], ["features", "Lab features"], ["theme", "Theme"]];
   const body = {
     connections: `${foldSec("conn", "Connections", `<div class="conn-list" id="set-conn">${CONN_ROWS.map(([id, icon, name]) => connRow(id, icon, name)).join("")}</div>${keyIn("conn")}`)}
     ${foldSec("ai", "AI", `<div class="conn-list" id="set-ai" role="radiogroup" aria-label="Model">${AI_ROWS.map(([id, icon, name]) => aiRow(id, icon, name)).join("")}</div>${keyIn("ai")}`)}
-    ${foldSec("other", "Other", `<div class="conn-list" id="set-other">${connRow("voice", "mic", "Transcription")}</div>`)}
+    ${foldSec("voice", "Transcription", voiceRows(TSTATUS.size_mb || 574))}
     ${unlinkAll}
     <div class="err" id="set-err"></div>`,
+    features: featuresBody(),
     theme: themeBody(theme),
   };
   $("#modal-body").innerHTML = `<h2>Settings</h2>
@@ -2774,6 +3082,7 @@ async function openSettings() {
   window.BenchShell?.paintIcons($("#modal-body"));
   $("#modal-body").querySelectorAll("[data-set-tab]").forEach(b => b.onclick = () => { SET_TAB = b.dataset.setTab; KEY_EDIT = ""; openSettings(); });
   if (SET_TAB === "theme") return wireTheme();
+  if (SET_TAB === "features") return wireFeatures($("#modal-body"));
   $("#modal-body").querySelectorAll("[data-fold]").forEach(d => d.ontoggle = () => setFolded(d.dataset.fold, !d.open));
   const all = $("#set-unlink-all");
   const list = await unlinkedNow();
@@ -2922,7 +3231,7 @@ function waitForPlan(id) {
 // GitHub: signed in through Benchcraft (a device code typed on github.com), or through `gh`.
 // A server without the sign-in endpoint still shows `gh`, as before.
 async function paintGithub() {
-  if (platform.isUnlinked("github")) return connToggle(connState("github", connOff("Unlinked"), "link"), "github", false);
+  if (platform.isUnlinked("github")) return connToggle(connState("github", connOff("Not connected"), "link"), "github", false);
   const st = await platform.github.status();
   if (!st) {
     return api("/github/repos").then(() => connToggle(connState("github", connOk("Connected"), "unlink"), "github", true))
@@ -2959,7 +3268,7 @@ async function loadZotero() {
 }
 const HERE = /Mac/.test(navigator.platform || navigator.userAgent) ? "On this Mac" : "On this computer";
 async function paintZotero() {
-  if (platform.isUnlinked("zotero")) return connToggle(connState("zotero", connOff("Unlinked"), "link"), "zotero", false);
+  if (platform.isUnlinked("zotero")) return connToggle(connState("zotero", connOff("Not connected"), "link"), "zotero", false);
   try { ZSTATUS = await api("/zotero/status"); } catch { ZSTATUS = { ready: false }; }
   if (ZSTATUS.ready && ZSTATUS.via === "web") {
     const rm = connState("zotero", connOk("Connected"), "remove");
@@ -2976,38 +3285,74 @@ async function paintZotero() {
   if (add) add.onclick = () => { KEY_EDIT = "zotero"; openSettings(); };
 }
 
-// Transcription: off until the model is downloaded, which the page asks about first.
-let VOICE_ASK = false;
+// Transcription: off until the model is downloaded. The row shows the model and its real size, the
+// download's progress, and a failed download's reason in place of that line.
 async function paintVoice() {
   TSTATUS = await api("/transcription/status");
   if (!settingsOpen()) return;
-  if (TSTATUS.ready) { VOICE_ASK = false; return connState("voice", connOk("On")); }
+  const mb = TSTATUS.size_mb || 574;
+  connSub("voice", modelLine(mb));
+  // Downloaded: there is nothing to turn off, so the row shows the model and no state word.
+  if (TSTATUS.ready) return connState("voice", "");
   if (TSTATUS.downloading || TSTATUS.installing) {
-    const pct = TSTATUS.downloading && typeof TSTATUS.progress === "number" ? `${Math.round(TSTATUS.progress * 100)}%` : "";
+    const pct = TSTATUS.downloading && typeof TSTATUS.progress === "number" ? `<span class="mono">${Math.round(TSTATUS.progress * 100)}%</span>` : "";
     const stop = connState("voice", connWait(pct), TSTATUS.downloading ? "cancel" : "");
     if (stop) stop.onclick = async () => {
       stop.disabled = true;
       try { await platform.transcription.cancel(); } catch (e) { setErr(e.detail || e.message); }
-      VOICE_ASK = false;
       paintVoice();
     };
     return setTimeout(() => settingsOpen() && paintVoice(), 1000);
   }
-  if (TSTATUS.install_error) setErr(TSTATUS.install_error);
-  if (VOICE_ASK) {
-    const [no, yes] = connState("voice", connOff(`${TSTATUS.size_mb || 150} MB`), ["cancel", "download"]);
-    no.onclick = () => { VOICE_ASK = false; paintVoice(); };
-    yes.onclick = async () => {
-      setErr();
-      no.disabled = yes.disabled = true;
-      try { await platform.transcription.turnOn(); } catch (e) { setErr(e.detail || e.message); }
-      VOICE_ASK = false;
-      paintVoice();
-    };
+  const start = async (btn) => {
+    setErr();
+    btn.disabled = true;
+    try { await platform.transcription.turnOn(); } catch (e) { setErr(e.detail || e.message); }
+    paintVoice();
+  };
+  // Something other than the model is missing here, so a download would not help.
+  const blocked = (TSTATUS.missing || []).some(m => !/^the Whisper model/.test(m));
+  if (TSTATUS.install_error) {
+    connSub("voice", esc(TSTATUS.install_error), true);
+    if (blocked) return connState("voice", connBad("Unavailable"));
+    const retry = connState("voice", connBad("Failed"), "retry");
+    if (retry) retry.onclick = () => start(retry);
     return;
   }
-  const on = connState("voice", connOff("Off"), "turnon");
-  if (on) on.onclick = () => { VOICE_ASK = true; paintVoice(); };
+  const dl = connState("voice", connOff("Off"), "download");
+  if (dl) { dl.className = "sm"; dl.onclick = () => start(dl); }
+}
+
+// The words the transcriber listens for, as refreshVocabulary builds them: the AI's picks, then
+// glossary terms, reagents and entry titles.
+async function transcriptionTerms() {
+  let gloss = [], shelf = [], saved = {};
+  try { gloss = (await api(`/projects/${PROJECT.id}/glossary`)).map(g => g.term); } catch { /* optional */ }
+  try { shelf = (await api(`/projects/${PROJECT.id}/reagents`)).map(r => r.name); } catch { /* optional */ }
+  try { saved = JSON.parse(localStorage.getItem(VTERMS_KEY) || "{}"); } catch { saved = {}; }
+  const seen = new Set(), out = [];
+  const add = (list, kind) => { for (const t of list) { const k = String(t || "").trim().toLowerCase(); if (k && !seen.has(k)) { seen.add(k); out.push({ t: String(t).trim(), kind }); } } };
+  add(AI ? saved.terms || [] : [], "ai");
+  add(gloss, "Glossary"); add(shelf, "Reagent"); add(LOG.map(e => e.title), "Entry");
+  return out;
+}
+async function paintTerms() {
+  const terms = await transcriptionTerms();
+  if (!settingsOpen()) return;
+  const view = connState("terms", `<span class="conn-n mono">${terms.length}</span>`, "view");
+  if (view) view.onclick = openTerms;
+}
+// Terms: the whole list on its own page, the AI's picks marked as the model's.
+async function openTerms() {
+  const terms = await transcriptionTerms();
+  $("#modal-body").innerHTML = `<div class="bn">
+    <div class="bn-head"><h2>Terms</h2><button class="ghost sm" id="terms-back" data-crumb-back>Settings</button></div>
+    ${terms.length ? `<div class="bn-list">${terms.map(x => `<div class="bn-row terms-row"><span class="bn-name"><span>${esc(x.t)}</span></span>
+      <span class="terms-kind${x.kind === "ai" ? " ai" : ""}">${x.kind === "ai" ? "Suggested" : x.kind}</span></div>`).join("")}</div>`
+      : `<p class="small muted">No terms yet.</p>`}
+  </div>`;
+  if (!modal.open) modal.showModal();
+  $("#terms-back").onclick = openSettings;
 }
 
 function paintConnections() {
@@ -3015,33 +3360,41 @@ function paintConnections() {
   paintGithub();
   paintZotero();
   paintVoice();
+  paintTerms();
 }
 $("#btn-settings").onclick = openSettings;
 
 // Everything above, reachable from the command palette (DESIGN.md: keyboard first, never keyboard only).
 const click = (id) => () => $(id).click();
 const onEntry = () => PAGE === "notebook" && !!EXP;
+const onFolder = () => PAGE === "log" && typeof LOGVIEW === "number";
 const COMMANDS = [
     { id: "go.today", title: "Go to Today", group: "Go to", icon: "sun", keys: ["G", "T"], seq: "gt", run: () => setPage("today") },
-    { id: "go.notebook", title: "Go to Notebook", group: "Go to", icon: "book-open", keys: ["G", "N"], seq: "gn", run: () => setPage("notebook") },
+    { id: "go.log", title: "Go to Research log", group: "Go to", icon: "book-open", keys: ["G", "N"], seq: "gn", keywords: "notebook entries all", run: () => openLog("all") },
+    { id: "go.unfiled", title: "Go to Unfiled", group: "Go to", icon: "inbox", keywords: "file folder suggest", when: () => LOG.length > 0, run: () => openLog("unfiled") },
     { id: "go.todo", title: "Go to To-do", group: "Go to", icon: "list-todo", keys: ["G", "D"], seq: "gd", run: () => setPage("todo") },
     { id: "go.voice", title: "Go to Capture", group: "Go to", icon: "mic", keys: ["G", "V"], seq: "gv", run: () => setPage("voice") },
     { id: "voice.record", title: "Start or stop recording", group: "Capture", icon: "mic", keys: ["R"], key: "r", keywords: "voice memo dictate", keepPage: true, run: toggleRecording },
-    { id: "entry.new", title: "New entry", group: "Notebook", icon: "plus", keys: ["C"], key: "c", keywords: "create experiment",
-      run: async () => { if (PAGE !== "notebook") await setPage("notebook"); renderNewExperiment(); } },
-    { id: "folder.new", title: "New folder", group: "Notebook", icon: "folder-plus", keywords: "protocol", run: click("#btn-folder") },
-    { id: "entry.history", title: "History of this entry", group: "Notebook", icon: "history", when: onEntry, run: openHistory },
-    { id: "entry.pen", title: "Draw with the pen", group: "Notebook", icon: "pen-line", keywords: "ink sketch", when: onEntry, run: click("#btn-pen") },
+    { id: "entry.new", title: "New entry", group: "Research log", icon: "plus", keys: ["C"], key: "c", keywords: "create experiment", run: () => newEntry() },
+    { id: "folder.new", title: "New folder", group: "Research log", icon: "folder-plus", keywords: "protocol", run: click("#btn-folder") },
+    { id: "folder.rename", title: "Rename this folder", group: "Research log", icon: "pencil", when: onFolder, keepPage: true, run: () => renameFolder(LOGVIEW) },
+    { id: "folder.remove", title: "Remove this folder", group: "Research log", icon: "folder-minus", when: onFolder, keepPage: true, run: () => confirmRemoveFolder(LOGVIEW) },
+    { id: "entry.history", title: "History of this entry", group: "Research log", icon: "history", when: onEntry, run: openHistory },
+    { id: "entry.pen", title: "Draw with the pen", group: "Research log", icon: "pen-line", keywords: "ink sketch", when: onEntry, run: click("#btn-pen") },
+    { id: "entry.delete", title: "Delete this entry", group: "Research log", icon: "trash-2", when: onEntry, run: () => confirmDeleteExperiment(EXP.id) },
     { id: "tool.calc", title: "Calculator", group: "Tools", icon: "calculator", keywords: "molarity dilution", keepPage: true, run: click("#btn-calc") },
-    { id: "tool.bench", title: "Bench", group: "Tools", icon: "test-tubes", keywords: "reagents shelf stock", keepPage: true, run: click("#btn-bench") },
-    { id: "tool.freezer", title: "Freezer", group: "Tools", icon: "snowflake", keywords: "boxes samples", keepPage: true, run: click("#btn-freezer") },
-    { id: "tool.lab", title: "Lab", group: "Tools", icon: "microscope", keywords: "bookings admin labels", keepPage: true, run: click("#btn-lab") },
-    { id: "tool.map", title: "Decision map", group: "Tools", icon: "git-fork", keys: ["G", "M"], seq: "gm", keywords: "graph tree runs branches", keepPage: true, run: openDecisionMap },
-    { id: "tool.claims", title: "Claims", group: "Tools", icon: "shield-check", keywords: "questions challenges owed", keepPage: true, run: () => openClaims(PROJECT.id, { ai: AI, ask: askText, openEntry: toEntry }) },
+    { id: "tool.bench", title: "Bench", group: "Tools", icon: "test-tubes", keywords: "reagents shelf stock", feature: "bench", keepPage: true, run: click("#btn-bench") },
+    { id: "tool.freezer", title: "Freezer", group: "Tools", icon: "snowflake", keywords: "boxes samples", feature: "freezer", keepPage: true, run: click("#btn-freezer") },
+    { id: "tool.lab", title: "Lab", group: "Tools", icon: "microscope", keywords: "admin labels training", keepPage: true, run: click("#btn-lab") },
+    { id: "tool.bookings", title: "Bookings", group: "Tools", icon: "calendar-check", keywords: "hood equipment book", feature: "bookings", keepPage: true, run: () => openLab(PROJECT.id, null, "bookings", LAB_NAV) },
+    { id: "tool.map", title: "Decisions", group: "Tools", icon: "git-fork", keys: ["G", "M"], seq: "gm", keywords: "decision map claims questions challenges owed graph tree runs branches", keepPage: true, run: openDecisionMap },
     { id: "tool.brief", title: "Supervisor brief", group: "Tools", icon: "file-text", when: () => AI, keepPage: true, run: click("#btn-brief") },
     { id: "tool.week", title: "Week", group: "Tools", icon: "calendar-range", keywords: "summary friday", keepPage: true, run: click("#btn-week") },
     { id: "tool.slides", title: "Slides", group: "Tools", icon: "presentation", keywords: "deck lab meeting", keepPage: true, run: click("#btn-slides") },
     { id: "settings", title: "Settings", group: "Settings", icon: "settings", keywords: "api key theme appearance", keepPage: true, run: click("#btn-settings") },
+    { id: "settings.features", title: "Lab features", group: "Settings", icon: "toggle-right", keywords: "bench freezer bookings ordering turn off", keepPage: true,
+      run: () => { SET_TAB = "features"; $("#btn-settings").click(); } },
+    { id: "settings.terms", title: "Transcription terms", group: "Settings", icon: "book-a", keywords: "vocabulary words glossary voice", keepPage: true, run: () => { $("#btn-settings").click(); openTerms(); } },
     { id: "ai.toggle", title: "Turn agentic assistance on or off", group: "Settings", icon: "bot", keepPage: true, run: click("#btn-ai") },
 ];
 window.BenchShell?.init({
@@ -3055,8 +3408,9 @@ window.BenchShell?.init({
     }));
     const seen = new Set(entries.map(e => e.title));
     const res = await api(`/projects/${PROJECT.id}/search?q=${encodeURIComponent(q)}`);
-    const found = res.filter(r => !(r.experiment_id && seen.has(r.title))).slice(0, 12).map(r => ({
-      group: "In the notebook", title: r.title, sub: `${r.kind} · ${r.snippet || ""}`, icon: "text-search",
+    const off = (t) => (t === "bench" || t === "freezer") && !window.BenchShell?.feature(t);
+    const found = res.filter(r => !(r.experiment_id && seen.has(r.title)) && !off(r.tool)).slice(0, 12).map(r => ({
+      group: r.experiment_id ? "Entries" : "Search", title: r.title, sub: `${r.kind} · ${r.snippet || ""}`, icon: "text-search",
       run: async () => {
         if (r.experiment_id) { await setPage("notebook"); await openExperiment(r.experiment_id); return; }
         if (r.tool === "bench") return openBench();

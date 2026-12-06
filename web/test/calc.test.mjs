@@ -1,10 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-const { run, tidy, CalcError } = await import("../lib/calc.js");
+const { run, tidy, CalcError, out } = await import("../lib/calc.js");
 const tk = await import("../lib/toolkits.js");
 const { readFileSync } = await import("node:fs");
-const CASES = JSON.parse(readFileSync(new URL("./calc_cases.json", import.meta.url), "utf8"));
+const ALL = JSON.parse(readFileSync(new URL("./calc_cases.json", import.meta.url), "utf8"));
+// Cases with "fn" check one helper directly; the rest run a calculation.
+const CASES = ALL.filter((c) => !c.fn);
+const OUT_CASES = ALL.filter((c) => c.fn === "out");
 
 // Every expected value below is worked out by hand in the comment beside it, not by calling the code.
 const close = (got, want, tol = 1e-6) => assert.ok(Math.abs(got - want) <= tol * Math.max(1, Math.abs(want)), `${got} is not ${want}`);
@@ -120,7 +123,7 @@ test("count: haemocytometer, 4 squares, 1:2 trypan blue", () => {
 test("rcf and rpm: 95 mm rotor", () => {
   // 1.118e-5 x 9.5 cm x 3000^2 = 1.118e-5 x 9.5 x 9,000,000 = 955.89 -> 956 x g
   const a = run("rcf", { rpm: 3000, radius_mm: 95 });
-  assert.equal(a.answer, "956 x g");
+  assert.equal(a.answer, "956 × g");
   assert.ok(!/ -\d/.test(a.steps[1]));
   // sqrt(300 / (1.118e-5 x 9.5)) = sqrt(300 / 1.0621e-4) = sqrt(2,824,593) = 1680.65 -> 1,681 rpm
   assert.equal(run("rpm", { rcf: 300, radius_mm: 95 }).answer, "1,681 rpm");
@@ -136,7 +139,7 @@ test("hand-checked values", () => {
   // 2% w/v = 2 g per 100 mL: 2 x 50 / 100 = 1 g
   assert.equal(run("percent", { percent: 2, volume: 50, v_unit: "mL" }).answer, "1 g in 50 mL");
   // rcf = 1.118e-5 x 9.5 cm x 3000^2 = 955.89 -> 956 x g
-  assert.equal(run("rcf", { rpm: 3000, radius_mm: 95 }).answer, "956 x g");
+  assert.equal(run("rcf", { rpm: 3000, radius_mm: 95 }).answer, "956 × g");
 });
 
 // ---- Tiny and huge answers -------------------------------------------------------------------------
@@ -156,7 +159,7 @@ test("tiny answers step down to pL, pg and fM and never read 0", () => {
   // below the smallest unit, 4 significant figures: 1.23456e-18 M = 0.001235 fM
   assert.deepEqual(tidy(1.23456e-18, "molar"), [0.001235, "fM"]);
   // 1 rpm at 95 mm: 1.118e-5 x 9.5 = 0.00010621 x g, not "0 x g"
-  assert.equal(run("rcf", { rpm: 1, radius_mm: 95 }).answer, "0.00010621 x g");
+  assert.equal(run("rcf", { rpm: 1, radius_mm: 95 }).answer, "0.00010621 × g");
   // 0.1 cells per mL x 3 mL = 0.3 cells, not "0 cells"
   assert.equal(run("seeding", { density: 0.1, area_or_volume: 3, unit: "mL" }).answer, "0.3 cells");
   // no shared case shows a zero amount of stock, mass or concentration
@@ -186,6 +189,11 @@ test("shared cases in calc_cases.json", () => {
     try { const { kind, ...r } = run(c.kind, c.args); got = r; } catch (e) { assert.ok(e instanceof CalcError, c.name); got = { error: e.message }; }
     assert.deepEqual(got, c.expect, c.name);
   }
+});
+
+test("shared cases: a number in a result that is not finite is null", () => {
+  assert.ok(OUT_CASES.length);
+  for (const c of OUT_CASES) assert.deepEqual(c.args.map((x) => out(typeof x === "string" ? Number(x) : x)), c.expect, c.name);
 });
 
 // ---- Bad input -------------------------------------------------------------------------------------
@@ -321,4 +329,44 @@ test("every toolkit function has a worked example above", () => {
     "ruleOfMixtures", "wtToMolPercent"];
   const all = Object.values(tk.TOOLKITS).flatMap((t) => Object.keys(t.fns));
   assert.deepEqual([...all].sort(), [...covered].sort());
+});
+
+// ---- Toolkits on the Calculator's More tab ---------------------------------------------------------
+
+test("every toolkit calculation runs from its default form, and has a shared case", () => {
+  const kinds = new Set(CASES.map((c) => c.kind));
+  for (const t of Object.values(tk.TOOLKITS)) {
+    assert.equal(t.calcs.length, Object.keys(t.fns).length, t.label);
+    for (const c of t.calcs) {
+      const args = Object.fromEntries(c.rows.map(([k, , d]) => [k, d]));
+      assert.ok(run(c.kind, args).answer, c.kind);
+      assert.ok(kinds.has(c.kind), c.kind);
+      assert.equal(tk.toolkitCalc(c.kind), c);
+    }
+  }
+  // (20000 - 195.05) / (100.12 x 0.9) = 19804.95 / 90.108 = 219.79, shown as 220 : 1
+  assert.equal(run("monomer_to_initiator", { mn: 20000, monomer_mw: 100.12, end_mw: 195.05, conversion: 0.9 }).answer, "[M]0 : [I]0 = 220 : 1");
+});
+
+test("the field set in the profile picks the toolkits; none set gives all", () => {
+  const all = Object.keys(tk.TOOLKITS);
+  assert.deepEqual(tk.fieldsOf(null), all);
+  assert.deepEqual(tk.fieldsOf({ what: "" }), all);
+  assert.deepEqual(tk.fieldsOf({ what: "Bird song in the wild" }), all);
+  assert.deepEqual(tk.fieldsOf({ field: "polymer" }), ["polymer"]);
+  assert.deepEqual(tk.fieldsOf({ field: "Polymer synthesis", what: "CRISPR screen" }), ["polymer"]);
+  assert.deepEqual(tk.fieldsOf({ what: "RAFT polymerisation of acrylates" }), ["polymer"]);
+  assert.deepEqual(tk.fieldsOf({ what: "CRISPR screen in primary T cells" }), ["cell_culture", "molecular_biology"]);
+  assert.deepEqual(tk.fieldsOf({ what: "Tensile testing of fibre composites" }), ["materials"]);
+});
+
+test("odd input is refused as the server's copy refuses it", () => {
+  // Number([5]) is 5 in JavaScript; calc.py refuses a list, so this must too.
+  fails(() => run("dilution", { ...GOOD.dilution, c1: [5] }), /must be a number/);
+  fails(() => run("molarity", { ...GOOD.molarity, mw: { valueOf: () => 1 } }), /must be a number/);
+  fails(() => run("seeding", { ...GOOD.seeding, unit: [1] }), /unit/);
+  fails(() => run("molarity", { ...GOOD.molarity, m_unit: ["x"] }), /molar unit/);
+  // a kind named after an Object method is an unknown kind, not a TypeError
+  fails(() => run("toString", {}), /No calculation/);
+  fails(() => run("constructor", {}), /No calculation/);
 });
