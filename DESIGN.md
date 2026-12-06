@@ -182,14 +182,14 @@ buttons. Do not decorate headings with them.
   the built-in ones, with Find a protocol and All, Lab, Built-in; each opens to its steps (or
   context), Edit for the lab's own, New entry, and, for a protocol with steps, the entries that used it.
 - **Calculator** (`calc-page.js`, `.calc-*` on `.bn`). The page width, like Bench and Lab. One
-  switch across the top for Dilution, Molarity, Percent, Serial, Seeding, Speed, More and Yours. The fields
+  switch across the top for Dilution, Molarity, Percent, Serial, Seeding, Speed, More and Custom. The fields
   sit on the left, each a row: the label, the number and its unit. The answer sits on the right and
   updates as you type, in a bordered box: the answer, the formula in mono, a Steps fold, and Save to
   entry when an entry is open. There is no box until there is an answer. Speed works either way: rpm
   or × g, whichever was typed last; formulas use × and ². Seeding takes a density and an
   amount in cm², wells or mL. More holds the field toolkits (`lib/toolkits.js`) for the field in
   the profile, picked from one Calculation list; with no field set it lists them all. An empty field
-  shows nothing, not an error. Yours holds your own calculations (`lib/formula.js`, kept in the
+  shows nothing, not an error. Custom holds your own calculations (`lib/formula.js`, kept in the
   app's storage, not the notebook): a Calculation list with New beside it, a field per name in the
   formula, and Edit and Remove (Remove asks once more) under the fields. New and Edit open Name,
   Formula and Answer unit across the page, the fields the formula will ask for, and Save; with
