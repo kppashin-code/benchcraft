@@ -134,6 +134,11 @@ buttons. Do not decorate headings with them.
   record is a row in one bordered list: its name with a muted line under it, its state (to do and
   pending in amber) and a date. A row opens its form above the list, with Remove inside it; Rota
   rows carry a Done box and Checks rows a Check off that opens the list for today.
+- **Calculator** (`calc-page.js`, `.calc-*`). One 520px column. One switch for Dilution,
+  Molarity, Percent, Serial, Seeding and Speed. Each field is a row: the label, the number and its
+  unit. The answer updates as you type, in a bordered box: the answer, the formula in mono, a Steps
+  fold, and Save to entry when an entry is open. Speed works either way: rpm or x g, whichever was
+  typed last. An empty field shows nothing, not an error.
 - **Capture.** Recording starts from anywhere (the top-bar mic, `R`, ⌘⇧R); the Capture page also
   has a one-line box for typed requests. It lists what was said or typed and what it did, each with
   Undo where the change can be undone. It can add, edit, move and delete to-dos, start, open and
@@ -155,12 +160,12 @@ All live in `benchcraft.css`. Reuse them; do not restyle a screen locally.
 - **Card**: `.card`, a surface with a border at 8px. Never put a card inside a card; use a
   divider or an inset block instead.
 - **Blocks**: `.locked` (the researcher's committed view), `.ai-block` and `.hypo` (model
-  output), `.third-block` (a person's opinion), `.banner` (a state message).
-- **Tags**: `.pill`, `.badge` and `.chip`. These are small, 4px radius, neutral unless they carry
+  output), `.banner` (a state message).
+- **Tags**: `.pill` and `.chip`. These are small, 4px radius, neutral unless they carry
   a state.
 - **Lists**: `.log-item`, `.sr` and `.def` are rows with a hover background and no borders
   between them unless the list is dense data.
-- **Overlays**: `dialog`, `.menu`, `.palette`, all with `--shadow-pop`.
+- **Overlays**: `dialog`, `.td-menu`, `.palette`, all with `--shadow-pop`.
 
 ## Avoid
 
