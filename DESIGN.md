@@ -108,14 +108,12 @@ buttons. Do not decorate headings with them.
   press and hold to pick a card up. Alt and an arrow moves the focused card a column.
 - **Panel (right, 320px, toggled with `]`).** Reference, papers and data for the last
   entry that was open. It stays beside every page.
-- **Decision map** (`map.js`, `.map-*`, `G M`). Every run as a vertical tree, parent above child,
-  with elbow branches. A node's dot is its outcome (held, partly, overturned, hollow for none);
-  a bar under it means ended, a ring means you are here. Claims sit under a run as numbered
-  squares (navy yours, sky relying on someone, cobalt first suggested by AI) and open questions
-  as dashed `Q` boxes. Here zooms in on the current run; Project folds each folder into a wedge.
-  Clicking a run opens a panel under the tree, its notch pointing at the run, with the run's
-  timeline as a strip of chips and a playhead. Zoom and pan change the SVG `viewBox` (180ms).
-  The Claims page opens from the map's All claims and from the palette.
+- **Decision map** (`map.js`, `.dm-*`, `G M`). One column from the first run to now, on a thin
+  line: each row is a dot, the date, the run's title and one line with its outcome and the run that
+  came next. The filled dot is now. Runs that branched off fold to "N branches not taken" under the
+  run they left; other first runs fold to "N other lines". Following either makes it the column.
+  Clicking a row opens the entry. Under the column, two counts: Claims opens the Claims page, Open
+  questions lists them in place. No zoom, no tabs.
 - **Capture.** Recording starts from anywhere (the top-bar mic, `R`, ⌘⇧R); the Capture page also
   has a one-line box for typed requests. It lists what was said or typed and what it did, each with
   Undo where the change can be undone. It can add, edit, move and delete to-dos, start, open and
