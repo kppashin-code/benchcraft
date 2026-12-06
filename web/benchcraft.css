@@ -461,10 +461,6 @@ label { display: block; font: 500 13px/1.35 var(--font); color: var(--fg); margi
 label .hint { display: block; font-weight: 400; color: var(--fg-3); font-size: 12.5px; margin-top: 2px; }
 
 /* ------------------------------------------------------------ entry content */
-.qline { font-size: 14.5px; color: var(--fg-2); }
-.qline b { color: var(--fg); font-weight: 600; }
-.ctx { font: 12.5px/1.6 var(--font-mono); color: var(--fg-2); margin-top: 8px; }
-.ctx b { color: var(--fg-3); font-weight: 400; }
 
 .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md);
@@ -483,10 +479,12 @@ label .hint { display: block; font-weight: 400; color: var(--fg-3); font-size: 1
 .eh-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .eh-title { min-width: 0; }
 .eh-title h2 { margin: 0; }
-.eh-sum { font-size: 13px; color: var(--fg-3); margin-top: 4px; }
+.proto-step { font: 12.5px/1.6 var(--font-mono); color: var(--fg-2); }
+.proto-step b { color: var(--fg-3); font-weight: 400; }
+.eh-q { font-size: 14.5px; color: var(--fg-2); margin-top: 4px; }
+.eh-sum { font-size: 12.5px; color: var(--fg-3); margin-top: 6px; }
 .etabs { margin-top: 18px; }
 .etab-n { font-size: 11px; color: var(--fg-3); font-weight: 400; margin-left: 2px; }
-.ov-q { margin-bottom: 20px; }
 .ov-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .ov-tile { border: 1px solid var(--border); border-radius: var(--r-md); padding: 16px; display: flex; flex-direction: column; gap: 6px; min-height: 120px; }
 .ov-k { font-size: 12px; font-weight: 500; color: var(--fg-3); }
