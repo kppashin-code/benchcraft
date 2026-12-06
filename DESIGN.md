@@ -107,7 +107,12 @@ buttons. Do not decorate headings with them.
   where it will land, the other cards slide aside and it settles into place (180ms). On touch,
   press and hold to pick a card up. Alt and an arrow moves the focused card a column.
 - **Panel (right, 320px, toggled with `]`).** Reference, papers and data for the last
-  entry that was open. It stays beside every page.
+  entry that was open. It shows beside the notebook only; Today, To-do, Capture and every tool
+  page take the full width.
+- **Today** (`today.js`). The date, Today and the question it is for. Needs you lists at most six
+  rows, each one thing to do with a plain date; stock running low, to-dos due this week and lab
+  tasks each fold into one row. Under it two columns: Schedule (today's blocks and events, then
+  this week's bookings, with Set my week and Calendars folded) and In progress.
 - **Decision map** (`map.js`, `.dm-*`, `G M`). One column from the first run to now, on a thin
   line: each row is a dot, the date, the run's title and one line with its outcome and the run that
   came next. The filled dot is now. Runs that branched off fold to "N branches not taken" under the

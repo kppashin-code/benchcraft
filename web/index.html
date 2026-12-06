@@ -15,7 +15,7 @@
 <script src="shell.js"></script>
 <link rel="icon" href="logo-mark.png">
 </head>
-<body>
+<body data-page="notebook">
 <!-- The sidebar holds where you are and what you can open; the workspace holds the entry;
      the panel holds what the entry draws on. See DESIGN.md. -->
 <div class="app">
@@ -105,7 +105,7 @@
     <div class="wrap">
       <div class="pane center showing" id="main"></div>
     </div>
-    <!-- The side panel stays beside every page: the notebook, Today, To-do and the tools. -->
+    <!-- The side panel shows beside the notebook only; other pages and tool pages take the full width. -->
     <div class="pane right showing">
       <div class="tabs">
         <div class="tab on" data-tab="ref">Reference</div>

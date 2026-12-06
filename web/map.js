@@ -91,7 +91,8 @@ function draw() {
   // Following a branch makes its newest run the end of the column.
   body.querySelectorAll("[data-follow]").forEach((b) => b.onclick = () => {
     let r = S.byId.get(+b.dataset.follow);
-    while (r && r.children.length) r = S.byId.get(r.children[r.children.length - 1]);
+    const seen = new Set();
+    while (r && r.children.length && !seen.has(r.id)) { seen.add(r.id); r = S.byId.get(r.children[r.children.length - 1]); }
     S.here = r ? r.id : +b.dataset.follow;
     draw();
   });

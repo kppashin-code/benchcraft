@@ -5,7 +5,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const $ = (s, root = document) => root.querySelector(s);
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const hm = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-const mins = (t) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); };
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const day = (iso) => { const d = String(iso || "").slice(0, 10).split("-"); return d.length === 3 ? `${+d[2]} ${MONTHS[+d[1] - 1]}` : String(iso || ""); };
 
 let ROOT = null, PID = null, OPEN_EXP = null, OPEN_TOOL = null, T = null, EVENTS = [], CALEV = null, CALSTATE = "", SOURCES = [];
 try { EVENTS = JSON.parse(localStorage.getItem("bc.icsEvents") || "[]"); } catch { EVENTS = []; }
@@ -51,45 +52,29 @@ function eventsToday() {
   return EVENTS.filter((e) => new Date(e.start).toDateString() === day && !e.allDay).sort((a, b) => (a.start < b.start ? -1 : 1));
 }
 
-function dayStrip() {
-  const blocks = T.blocks;
-  const todayBookings = T.bookings.filter((b) => new Date(b.start).toDateString() === new Date().toDateString());
-  const evs = eventsToday();
-  const items = [
-    ...blocks.map((b) => ({ start: mins(b.start), end: mins(b.end), kind: b.type, label: b.label || (b.type === "maker" ? "Bench and deep work" : "Meetings and admin"), id: b.id, s: b.start, e: b.end })),
-    ...todayBookings.map((b) => { const s = new Date(b.start), e = new Date(b.end); return { start: s.getHours() * 60 + s.getMinutes(), end: e.getHours() * 60 + e.getMinutes() + Number(b.buffer_min || 0), kind: "booking", label: `${b.resource}${b.purpose ? `, ${b.purpose}` : ""}`, buffer: Number(b.buffer_min || 0) }; }),
-    ...evs.map((e) => { const s = new Date(e.start), en = new Date(e.end || e.start); return { start: s.getHours() * 60 + s.getMinutes(), end: en.getHours() * 60 + en.getMinutes(), kind: "event", label: `${e.title || "busy"}${e.calendar ? ` (${e.calendar})` : ""}` }; }),
-  ];
-  const lo = Math.min(8 * 60, ...items.map((i) => i.start)), hi = Math.max(19 * 60, ...items.map((i) => i.end));
-  const pct = (m) => ((m - lo) / (hi - lo)) * 100;
-  const clashes = items.filter((i) => i.kind === "event").filter((e) => items.some((b) => b.kind === "maker" && e.start < b.end && b.start < e.end));
-  const hours = [];
-  for (let h = Math.ceil(lo / 60); h <= Math.floor(hi / 60); h++) hours.push(h);
-  const kinds = new Set(items.map((i) => i.kind));
-  const legend = [["maker", "maker time"], ["manager", "manager time"], ["booking", "bookings"], ["event", "calendar"]].filter(([k]) => kinds.has(k));
-  return `<section class="td-block">
-    <div class="td-sh">${sh("Your day", "clock")}
-      ${legend.length ? `<div class="row tiny muted" style="gap:12px;flex-wrap:wrap">${legend.map(([k, l]) => `<span><i class="key ${k}"></i>${l}</span>`).join("")}</div>` : ""}
-    </div>
-    ${items.length ? `<div class="strip">
-      ${hours.map((h) => `<span class="hr" style="left:${pct(h * 60)}%">${h}</span>`).join("")}
-      ${items.map((i) => `<div class="blk ${i.kind}" style="left:${pct(i.start)}%;width:${Math.max(1.5, pct(i.end) - pct(i.start))}%" title="${esc(i.label)}"><span>${esc(i.label)}</span></div>`).join("")}
-    </div>` : `<p class="small muted td-quiet">Nothing planned for ${DAYS[new Date().getDay()]}.</p>`}
-    ${clashes.length ? `<p class="small" style="color:var(--warn);margin:8px 0 0">${clashes.length} meeting${clashes.length > 1 ? "s" : ""} cut${clashes.length > 1 ? "" : "s"} into maker time today: ${clashes.map((c) => esc(c.label)).join(", ")}.</p>` : ""}
-    <div class="td-setup">
-      <details class="plan-edit"><summary>${ico("calendar-cog")}Set my week</summary><div class="td-setup-body">${planEditor()}</div></details>
-      <details class="plan-edit cal-edit"><summary>${ico("calendar-plus")}Calendars</summary><div class="td-setup-body">
-        ${calendarsEditor()}
-        <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:10px">
-        ${CALSTATE === "on" ? `<span class="tiny muted">Showing ${SOURCES.filter((x) => x.on && x.name).map((x) => esc(x.name)).join(", ") || "your calendars"}.</span>
-          ${blocks.filter((b) => b.type === "maker").map((b) => `<button class="ghost sm" data-protect="${b.id}">Hold ${esc(b.start)}–${esc(b.end)} on my calendar</button>`).join("")}
-          <span class="tiny muted" id="protect-msg"></span>`
-        : `<label class="ghost sm ics-btn">Add a .ics file<input type="file" id="ics" accept=".ics,text/calendar" hidden></label>
-          ${EVENTS.length ? `<span class="tiny muted">${EVENTS.length} events loaded on this device.</span>` : ""}
-          ${EVENTS.length ? `<button class="link" id="ics-clear">clear</button>` : ""}`}
-        </div>
-      </div></details>
-    </div>
+// Today's blocks and calendar events, then this week's bookings: one time-ordered list.
+function schedule() {
+  const now = new Date(), today = now.toDateString();
+  const wd = (d) => d.toLocaleDateString(undefined, { weekday: "short" });
+  const rows = [
+    ...T.blocks.map((b) => ({ at: `${today} ${b.start}`, when: `Today ${b.start}`, what: b.label || (b.type === "maker" ? "Bench time" : "Meetings") })),
+    ...eventsToday().map((e) => ({ at: e.start, when: `Today ${hm(e.start)}`, what: e.title || "Busy" })),
+    ...T.bookings.map((b) => { const s = new Date(b.start); return { at: b.start, when: `${s.toDateString() === today ? "Today" : wd(s)} ${hm(b.start)}`, what: `${b.resource}, until ${hm(b.end)}` }; }),
+  ].sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
+  return `<section class="td-side">${sh("Schedule", "calendar")}
+    ${rows.length ? rows.map((r) => `<div class="td-sched"><span class="muted">${esc(r.when)}</span>${esc(r.what)}</div>`).join("") : `<p class="small muted">Nothing booked</p>`}
+    <details class="plan-edit"><summary>${ico("calendar-cog")}Set my week</summary><div class="td-setup-body">${planEditor()}</div></details>
+    <details class="plan-edit cal-edit"><summary>${ico("calendar-plus")}Calendars</summary><div class="td-setup-body">
+      ${calendarsEditor()}
+      <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:10px">
+      ${CALSTATE === "on" ? `<span class="tiny muted">Showing ${SOURCES.filter((x) => x.on && x.name).map((x) => esc(x.name)).join(", ") || "your calendars"}.</span>
+        ${T.blocks.filter((b) => b.type === "maker").map((b) => `<button class="ghost sm" data-protect="${b.id}">Hold ${esc(b.start)}–${esc(b.end)} on my calendar</button>`).join("")}
+        <span class="tiny muted" id="protect-msg"></span>`
+      : `<label class="ghost sm ics-btn">Add a .ics file<input type="file" id="ics" accept=".ics,text/calendar" hidden></label>
+        ${EVENTS.length ? `<span class="tiny muted">${EVENTS.length} events loaded on this device.</span>` : ""}
+        ${EVENTS.length ? `<button class="link" id="ics-clear">clear</button>` : ""}`}
+      </div>
+    </div></details>
   </section>`;
 }
 
@@ -154,16 +139,22 @@ function purposeLine() {
 // low/out = stock, next = ready to start, due and admin = neutral.
 function focusItems() {
   const t = T, out = [];
-  for (const w of t.waiting) out.push({ kind: "outcome", icon: "flag", title: w.title, exp: w.experiment_id, what: "Record how it turned out", meta: `reading ${w.since}${w.confidence != null ? `, you said ${w.confidence}/100` : ""}` });
-  for (const o of t.standing.owed.slice(0, 6)) out.push({ kind: "owed", icon: "message-circle-question", title: o.claim, exp: o.experiment_id, tool: o.experiment_id ? "" : "claims", what: `Answer ${o.by}: ${o.text.split("\n")[0]}`, meta: o.date });
-  for (const n of t.next) out.push({ kind: "next", icon: "flask-conical", title: n.title, exp: n.experiment_id, what: `Next: ${n.step}`, meta: `from ${n.since}` });
-  for (const r of t.low_reagents) out.push({ kind: r.status === "out" ? "out" : "low", icon: "package", title: r.name, tool: "bench", what: r.status === "out" ? "Out" : `${r.amount_left}${r.unit || ""} left`, meta: "Bench" });
-  for (const l of t.short_lines) out.push({ kind: "low", icon: "snowflake", title: l.name, tool: "freezer", what: `${l.vials_left} vial${l.vials_left === 1 ? "" : "s"} left, below ${l.min_vials}`, meta: "Freezer" });
-  for (const x of t.due) out.push({ kind: "due", icon: "calendar-clock", title: x.title, tool: "todo", what: "Due this week", meta: x.due });
-  for (const k of t.checklists.filter((k) => !k.done_today)) out.push({ kind: "admin", icon: "clipboard-check", title: k.name, tool: "lab", what: "Not done today", meta: "Lab" });
-  for (const x of t.trainings.filter((x) => x.status !== "done")) out.push({ kind: "admin", icon: "graduation-cap", title: x.name, tool: "lab", what: `Training, ${x.status || "to do"}`, meta: "Lab" });
-  for (const x of t.approvals.filter((x) => (x.status || "pending") === "pending")) out.push({ kind: "admin", icon: "stamp", title: x.what, tool: "lab", what: "Approval pending", meta: "Lab" });
-  for (const x of t.rota) out.push({ kind: "admin", icon: "repeat", title: x.task, tool: "lab", what: x.who ? `Rota, ${x.who}` : "Rota", meta: x.due });
+  for (const w of t.waiting) out.push({ kind: "outcome", icon: "flag", title: w.title, exp: w.experiment_id, what: "Record the outcome", meta: day(w.since) });
+  const owed = t.standing.owed;
+  if (owed.length === 1) { const o = owed[0]; out.push({ kind: "owed", icon: "message-circle-question", title: `Answer ${o.by}`, exp: o.experiment_id, tool: o.experiment_id ? "" : "claims", what: o.text.split("\n")[0], meta: day(o.date) }); }
+  else if (owed.length) out.push({ kind: "owed", icon: "message-circle-question", title: `${owed.length} to answer`, tool: "claims", what: [...new Set(owed.map((o) => o.by))].join(", "), meta: "Claims" });
+  for (const n of t.next) out.push({ kind: "next", icon: "flask-conical", title: n.title, exp: n.experiment_id, what: `Next: ${n.step}`, meta: day(n.since) });
+  const stock = [...t.low_reagents.map((r) => r.name), ...t.short_lines.map((l) => l.name)];
+  const out_n = t.low_reagents.filter((r) => r.status === "out").length;
+  if (stock.length) out.push({ kind: out_n ? "out" : "low", icon: "package", title: out_n ? `${stock.length} low or out` : `${stock.length} running low`, tool: t.low_reagents.length ? "bench" : "freezer", what: stock.join(", "), meta: t.low_reagents.length ? "Bench" : "Freezer" });
+  if (t.due.length) out.push({ kind: "due", icon: "calendar-clock", title: t.due.length === 1 ? t.due[0].title : `${t.due.length} due this week`, tool: "todo", what: t.due.length === 1 ? "Due this week" : t.due.map((x) => x.title).join(", "), meta: "To-do" });
+  const lab = [
+    ...t.checklists.filter((k) => !k.done_today).map((k) => k.name),
+    ...t.trainings.filter((x) => x.status !== "done").map((x) => x.name),
+    ...t.approvals.filter((x) => (x.status || "pending") === "pending").map((x) => x.what),
+    ...t.rota.map((x) => x.task),
+  ];
+  if (lab.length) out.push({ kind: "admin", icon: "clipboard-check", title: lab.length === 1 ? lab[0] : `${lab.length} lab tasks`, tool: "lab", what: lab.length === 1 ? "Lab" : lab.join(", "), meta: "Lab" });
   return out;
 }
 
@@ -183,7 +174,7 @@ function focusBlock() {
     <span class="fi-ic k-ok">${ico("check")}</span>
     <div><div class="td-empty-t">Nothing is waiting on you</div></div>
   </section>`;
-  const SHOW = 7;
+  const SHOW = items.length <= 6 ? 6 : 5;
   return `<section class="td-focus">
     <div class="td-sh">${sh("Needs you", "inbox", items.length)}</div>
     <ul class="fi-list">${items.slice(0, SHOW).map(focusRow).join("")}</ul>
@@ -191,56 +182,17 @@ function focusBlock() {
   </section>`;
 }
 
-// The things you said you wanted to get better at, each with one honest number from the record.
-const GOAL_LABEL = { confounders: "Spotting confounders", calibration: "Knowing how sure to be", record: "A record someone could follow", weighing: "Weighing advice on its reasons", writing: "Turning work into writing", standing: "Answering for my claims" };
-function goalsBox() {
-  const goals = (T.profile && T.profile.goals) || [];
-  if (!goals.length) return "";
-  const r = T.record, j = T.judgment, c = T.calibration;
-  const reasonedPct = j.weighed ? Math.round(100 * (j.moved_reasoned + j.not_reasoned + j.unsure) / j.weighed) : null;
-  const line = {
-    confounders: `${r.missing_controls_flagged} missing control${r.missing_controls_flagged === 1 ? "" : "s"} raised across your second opinions`,
-    calibration: c.brier_score != null ? `Brier ${c.brier_score} over ${c.resolved_n} outcome${c.resolved_n === 1 ? "" : "s"}; ${c.tracked_confidence_n} readings with a stated confidence` : `${c.tracked_confidence_n} readings with a stated confidence, none resolved yet`,
-    record: `${r.with_reading} of ${r.entries} entries have a reading, ${r.resolved} an outcome, ${r.with_data} data or figures`,
-    weighing: reasonedPct != null ? `${reasonedPct}% of what you weighed came with a reason` : "nothing weighed yet",
-    standing: `${T.standing.answerable} of ${T.standing.claims} claims you can answer for; ${T.standing.answered} of ${T.standing.challenges} challenges answered`,
-  };
-  return side("Getting better at", "trending-up", goals.map((g) => `<div class="td-row"><div class="td-row-t">${esc(GOAL_LABEL[g] || g)}</div>${line[g] ? `<div class="small muted">${esc(line[g])}</div>` : ""}</div>`).join(""));
-}
-
-function sourcesTable(src) {
-  const rows = Object.entries(src || {}).filter(([, t]) => t.weighed || t.unweighed);
-  if (!rows.length) return "";
-  return `<table class="srcs"><tr><th>from</th><th>weighed</th><th>with a reason</th><th>moved you</th></tr>${rows.map(([k, t]) => `<tr>
-    <td>${esc(k)}</td><td>${t.weighed}${t.unweighed ? ` <span class="tiny muted">(+${t.unweighed} not yet)</span>` : ""}</td>
-    <td>${t.weighed ? Math.round(100 * t.reasoned / t.weighed) + "%" : ""}</td><td>${t.weighed ? Math.round(100 * t.moved / t.weighed) + "%" : ""}</td></tr>`).join("")}</table>`;
-}
-
 function side(title, icon, body, foot = "") {
   return `<section class="td-side">${sh(title, icon)}${body}${foot}</section>`;
 }
 
-// The secondary sections, only when they have something in them.
-function sideBlocks() {
-  const t = T, j = t.judgment, c = t.calibration, out = [];
-  if (t.in_progress.length) out.push(side("In progress", "loader", t.in_progress.map((x) => `<div class="td-row small">${x.icon ? esc(x.icon) + " " : ""}${esc(x.title)}</div>`).join(""), `<button class="link" data-tool="todo">To-do list</button>`));
-  if (t.bookings.length) out.push(side("Bookings this week", "calendar-check", t.bookings.map((b) => `<div class="td-row"><div class="td-row-t">${esc(b.resource)}</div>
-    <div class="small muted">${new Date(b.start).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} ${hm(b.start)}–${hm(b.end)}${Number(b.buffer_min) ? `, then ${b.buffer_min} min UV or cleaning` : ""}${b.purpose ? `. ${esc(b.purpose)}` : ""}</div></div>`).join("")));
-  if ((t.questions || []).length) out.push(side("Questions you are following", "help-circle", t.questions.map((q) => `<div class="td-row"><div class="td-row-t">${esc(q.text)}</div>${q.why ? `<div class="small muted">${esc(q.why)}</div>` : ""}</div>`).join(""), `<button class="link" data-tool="claims-questions">All questions</button>`));
-  if (j.surprises.length) out.push(side("Surprises", "sparkle", j.surprises.map((x) => `<div class="td-row"><button class="link td-row-t" data-exp="${x.experiment_id}">${esc(x.title)}</button>
-    <div class="small">${esc(x.text)}</div><div class="tiny muted">${esc(x.date)}</div></div>`).join("")
-    + (j.revised_entries ? `<div class="tiny muted" style="margin-top:6px">${j.revised_entries} entr${j.revised_entries === 1 ? "y has" : "ies have"} more than one reading.</div>` : "")));
-  if (j.weighed || Object.keys(j.sources || {}).length) out.push(side("How you weigh advice", "scale", sourcesTable(j.sources)
-    + (j.weighed ? `<div class="jbar" style="margin-top:10px">${[["moved_reasoned", "moved, with a reason"], ["not_reasoned", "not moved, with a reason"], ["moved_unreasoned", "moved, no reason"], ["not_unreasoned", "not moved, no reason"], ["unsure", "unsure"]].map(([k, l]) => j[k] ? `<span class="jseg ${k}" style="flex:${j[k]}" title="${l}: ${j[k]}"></span>` : "").join("")}</div>` : "")
-    + (c.brier_score != null ? `<div class="tiny muted" style="margin-top:6px">Calibration: Brier ${c.brier_score} over ${c.resolved_n} outcome${c.resolved_n === 1 ? "" : "s"}.</div>` : "")));
-  const g = goalsBox();
-  if (g) out.push(g);
-  return out;
+function inProgress() {
+  if (!T.in_progress.length) return "";
+  return side("In progress", "loader", T.in_progress.map((x) => `<div class="td-row small">${esc(x.title)}</div>`).join(""), `<button class="link" data-tool="todo">To-do list</button>`);
 }
 
 function draw() {
   const date = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
-  const sides = sideBlocks();
   ROOT.innerHTML = `<div class="td-wrap today">
     <header class="td-top">
       <div class="td-date">${esc(date)}</div>
@@ -248,8 +200,7 @@ function draw() {
       ${purposeLine()}
     </header>
     ${focusBlock()}
-    ${dayStrip()}
-    ${sides.length ? `<div class="td-sides">${sides.join("")}</div>` : ""}
+    <div class="td-sides">${schedule()}${inProgress()}</div>
   </div>`;
   wire();
   window.BenchShell?.paintIcons(ROOT);
