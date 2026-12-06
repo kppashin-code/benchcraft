@@ -11,7 +11,8 @@ let PID = null, EXP = null, ON_CHANGE = null, TAB = "freezer";
 let STORE = [], LINES = [], REAGENTS = [], PICK = null, FIND = "", OPEN_LINE = null, BOX = null, FORM = null;
 
 export async function openFreezer(projectId, exp, onChange) {
-  PID = projectId; EXP = exp; ON_CHANGE = onChange;
+  if (projectId !== PID) FIND = "";
+  PID = projectId; EXP = exp; ON_CHANGE = onChange; BOX = null; FORM = null; PICK = null;
   await load();
   const modal = document.getElementById("modal");
   modal.classList.add("wide");

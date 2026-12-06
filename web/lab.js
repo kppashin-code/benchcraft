@@ -4,6 +4,11 @@ import * as B from "./lib/backend.js";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const $ = (s, root = document) => root.querySelector(s);
 const today = () => new Date().toISOString().slice(0, 10);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const day = (iso) => { const d = String(iso || "").slice(0, 10).split("-"); return d.length === 3 && MONTHS[+d[1] - 1] ? `${+d[2]} ${MONTHS[+d[1] - 1]}` : ""; };
+const time = (iso) => String(iso || "").slice(11, 16);
+const cap = (s) => { s = String(s ?? ""); return s ? s[0].toUpperCase() + s.slice(1) : ""; };
+const join = (...xs) => xs.filter(Boolean).join(" · ");
 
 // Each tab is a list of records plus a form, described once here.
 const TABS = {
@@ -14,43 +19,49 @@ const TABS = {
     ["status", "Status", ["to do", "booked", "done"]],
     ["signed_by", "Signed off by", "text"],
     ["date", "Done on", "date"], ["expires", "Renew by", "date"], ["notes", "Notes", "text"]],
-    row: (r) => `<strong>${esc(r.name)}</strong> <span class="pill">${esc(r.status || "to do")}</span> ${r.type ? `<span class="tiny muted">${esc(r.type)}</span>` : ""}
-      ${r.signed_by ? `<div class="tiny muted">signed off by ${esc(r.signed_by)}${r.date ? ` on ${esc(r.date)}` : ""}</div>` : ""}${r.expires ? `<div class="tiny muted">renew by ${esc(r.expires)}</div>` : ""}` },
+    add: "Add training",
+    cells: (r) => ({ t: r.name, s: join(cap(r.type), r.room, r.signed_by && `Signed off by ${r.signed_by}`), state: cap(r.status || "to do"), warn: !r.status || r.status === "to do",
+      end: r.expires ? `Renew by ${day(r.expires)}` : day(r.date) }) },
   bookings: { label: "Bookings", plural: "bookings", fields: [
     ["resource", "What", "text", "Stem-cell hood 2, meeting room, confocal"],
     ["start", "From", "datetime-local"], ["end", "To", "datetime-local"],
     ["buffer_min", "Then hold for (min)", "number", "UV cycle or cleaning after"],
     ["purpose", "For", "text"]],
-    row: (r) => `<strong>${esc(r.resource)}</strong> ${esc(r.start.replace("T", " "))} to ${esc(r.end.slice(11))}${Number(r.buffer_min) ? `, then ${r.buffer_min} min held` : ""}${r.purpose ? `<div class="tiny muted">${esc(r.purpose)}</div>` : ""}` },
+    add: "Add booking",
+    cells: (r) => ({ t: r.resource, s: join(r.purpose, Number(r.buffer_min) ? `then ${r.buffer_min} min held` : ""), state: `${time(r.start)} to ${time(r.end)}`, end: day(r.start) }) },
   rotas: { label: "Rota", plural: "rotas", fields: [
     ["task", "Duty", "text", "Hood cleaning, weekend feeding, waste"], ["who", "Who", "text"], ["due", "When", "date"],
     ["repeat", "Repeats", ["", "weekly", "fortnightly", "monthly"]]],
-    row: (r) => `<label class="row lab-check"><input type="checkbox" data-done="${r.id}" ${r.done ? "checked" : ""}>
-      <span><strong>${esc(r.task)}</strong> ${esc(r.who || "")} <span class="tiny muted">${esc(r.due || "")}${r.repeat ? `, ${esc(r.repeat)}` : ""}</span></span></label>` },
+    add: "Add duty",
+    cells: (r) => ({ t: r.task, s: join(r.who, cap(r.repeat)), state: day(r.due), warn: !r.done && r.due && r.due < today(),
+      end: `<label class="lab-ctl"><input type="checkbox" data-done="${r.id}" ${r.done ? "checked" : ""}> Done</label>`, raw: true }) },
   checklists: { label: "Checks", plural: "checklists", fields: [
     ["name", "Checklist", "text", "Before entering the cell lab"], ["when", "When", "text", "every entry, start of day"],
     ["items", "Items, one per line", "lines"]],
-    row: (r) => `<strong>${esc(r.name)}</strong> ${r.when ? `<span class="tiny muted">${esc(r.when)}</span>` : ""}
-      <div class="checks">${(r.items || []).map((it, i) => `<label class="row lab-check"><input type="checkbox" data-ck="${r.id}" data-i="${i}"> ${esc(it)}</label>`).join("")}</div>
-      <button class="ghost sm" data-logck="${r.id}">Done for today</button>` },
+    add: "Add checklist",
+    cells: (r) => ({ t: r.name, s: r.when, state: `${(r.items || []).length} items`,
+      end: `<button class="link lab-ctl" data-openck="${r.id}">${OPEN_CK === r.id ? "Close" : "Check off"}</button>`, raw: true }) },
   approvals: { label: "Approvals", plural: "approvals", fields: [
     ["what", "What needs approving", "text", "New cell line, out-of-hours access"], ["approver", "Who approves", "text"],
     ["requested_on", "Asked on", "date"], ["status", "Status", ["pending", "approved", "declined"]], ["notes", "Notes", "text"]],
-    row: (r) => `<strong>${esc(r.what)}</strong> <span class="pill">${esc(r.status || "pending")}</span>${r.approver ? ` <span class="tiny muted">${esc(r.approver)}</span>` : ""}` },
+    add: "Add approval",
+    cells: (r) => ({ t: r.what, s: r.approver, state: cap(r.status || "pending"), warn: !r.status || r.status === "pending", end: day(r.requested_on) }) },
   contacts: { label: "Contacts", plural: "contacts", fields: [
     ["role", "Role", "text", "lab manager, supervisor, safety officer"], ["name", "Name", "text"], ["email", "Email", "email"]],
-    row: (r) => `<strong>${esc(r.role)}</strong> ${esc(r.name || "")} <span class="tiny muted">${esc(r.email || "")}</span>` },
-  templates_mine: { label: "My templates", plural: "templates_mine", fields: [
+    add: "Add contact",
+    cells: (r) => ({ t: cap(r.role), s: join(r.name, r.email) }) },
+  templates_mine: { label: "Templates", plural: "templates_mine", fields: [
     ["name", "Name", "text", "Matrigel coating, thaw and plate"], ["who", "When to use it", "text"],
     ["protocol", "Steps, one per line", "lines"], ["caution", "Caution shown with it", "text", "Pointer only, follow the lab's current SOP"]],
-    row: (r) => `<strong>${esc(r.name)}</strong> <span class="tiny muted">${(r.protocol || []).length} steps</span>${r.caution ? `<div class="tiny" style="color:var(--amber)">${esc(r.caution)}</div>` : ""}` },
+    add: "Add template",
+    cells: (r) => ({ t: r.name, s: r.who, state: `${(r.protocol || []).length} steps`, warnText: r.caution }) },
 };
 const ORDER = ["trainings", "bookings", "rotas", "checklists", "approvals", "contacts", "labels", "templates_mine"];
 
-let PID = null, EXP = null, TAB = "trainings", ROWS = [], EDIT = null;
+let PID = null, EXP = null, TAB = "trainings", ROWS = [], EDIT = null, OPEN_CK = null;
 
 export async function openLab(projectId, exp, tab) {
-  PID = projectId; EXP = exp; TAB = tab || TAB; EDIT = null;
+  PID = projectId; EXP = exp; TAB = tab || TAB; EDIT = null; OPEN_CK = null;
   const modal = document.getElementById("modal");
   modal.classList.add("wide");
   await load();
@@ -91,31 +102,47 @@ function labelText() {
   return [top, v("#lb-coat"), `${v("#lb-name")}  ${v("#lb-date")}`].filter(Boolean).join("\n");
 }
 
+function row(r) {
+  const c = TABS[TAB].cells(r);
+  return `<div class="bn-row lab-r" data-edit="${r.id}">
+    <button class="lab-open bn-name"><span>${esc(c.t)}</span>${c.s ? `<span class="lab-sub">${esc(c.s)}</span>` : ""}${c.warnText ? `<span class="bn-flag">${esc(c.warnText)}</span>` : ""}</button>
+    <span class="lab-state${c.warn ? " warn" : ""}">${esc(c.state || "")}</span>
+    <span class="bn-loc">${c.raw ? c.end : esc(c.end || "")}</span>
+  </div>${OPEN_CK === r.id ? `<div class="lab-ck">${(r.items || []).map((it, i) => `<label class="row lab-check"><input type="checkbox" data-ck="${r.id}" data-i="${i}"> ${esc(it)}</label>`).join("")}
+    <button class="sm" data-logck="${r.id}">Done for today</button></div>` : ""}`;
+}
+
+function form(t) {
+  const isNew = EDIT === "new";
+  return `<div class="fz-panel lab-edit">
+    <div class="ctx-row lab-form">
+      ${t.fields.map((f) => input(f, !isNew ? EDIT[f[0]] : f[2] === "date" && ["requested_on", "due"].includes(f[0]) ? today() : f[0] === "buffer_min" ? 30 : undefined)).join("")}
+    </div>
+    <div class="row" style="margin-top:12px"><button id="lab-save">${isNew ? "Add" : "Save"}</button><button class="ghost" id="lab-cancel">Cancel</button>
+      ${isNew ? "" : `<span style="flex:1"></span><button class="link" data-del="${EDIT.id}">Remove</button>`}</div>
+  </div>`;
+}
+
 function draw() {
   const t = TABS[TAB];
-  $("#modal-body").innerHTML = `<h2>Lab</h2>
+  $("#modal-body").innerHTML = `<div class="bn">
+    <div class="bn-head"><h2>Lab</h2>${t && !EDIT ? `<button class="sm" id="lab-new">${t.add}</button>` : ""}</div>
     <div class="chips lab-tabs">${ORDER.map((k) => `<span class="chip fz-tab ${k === TAB ? "on" : ""}" data-lt="${k}">${k === "labels" ? "Labels" : TABS[k].label}</span>`).join("")}</div>
     ${TAB === "labels" ? labels() : `
-      <div class="lab-rows">${ROWS.length ? ROWS.map((r) => `<div class="lab-row"><div class="lab-main">${t.row(r)}</div>
-        <span class="lab-acts"><button class="link" data-edit="${r.id}">edit</button><button class="link" data-del="${r.id}">remove</button></span></div>`).join("")
-        : `<p class="small muted">Nothing here yet.</p>`}</div>
-      <h3 style="margin-top:18px">${EDIT ? "Edit" : "Add"}</h3>
-      <div class="ctx-row lab-form">
-        ${t.fields.map((f) => input(f, EDIT ? EDIT[f[0]] : f[2] === "date" && ["requested_on", "due"].includes(f[0]) ? today() : f[0] === "buffer_min" ? 30 : undefined)).join("")}
-      </div>
-      <div class="row" style="margin-top:10px"><button id="lab-save">${EDIT ? "Save" : "Add"}</button>${EDIT ? `<button class="ghost" id="lab-cancel">Cancel</button>` : ""}</div>`}
-    <div class="err" id="lab-err"></div>`;
+      ${EDIT ? form(t) : ""}
+      ${ROWS.length ? `<div class="bn-list">${ROWS.map(row).join("")}</div>` : EDIT ? "" : `<p class="small muted">Nothing here yet.</p>`}`}
+    <div class="err" id="lab-err"></div></div>`;
   wire();
 }
 
 async function act(fn) {
-  try { await fn(); await load(); EDIT = null; draw(); }
+  try { await fn(); await load(); EDIT = null; OPEN_CK = null; draw(); }
   catch (e) { $("#lab-err").textContent = e.message; }
 }
 
 function wire() {
   const body = $("#modal-body");
-  body.querySelectorAll("[data-lt]").forEach((c) => c.onclick = async () => { TAB = c.dataset.lt; EDIT = null; await load(); draw(); });
+  body.querySelectorAll("[data-lt]").forEach((c) => c.onclick = async () => { TAB = c.dataset.lt; EDIT = null; OPEN_CK = null; await load(); draw(); });
   if (TAB === "labels") {
     const paint = () => { $("#lb-out").textContent = labelText(); };
     body.querySelectorAll("input,select").forEach((el) => el.oninput = paint);
@@ -128,16 +155,22 @@ function wire() {
   }
   const t = TABS[TAB];
   const read = () => Object.fromEntries(t.fields.map(([k, , type]) => {
-    const el = body.querySelector(`[data-f="${k}"]`);
-    const v = el.value;
+    const v = body.querySelector(`[data-f="${k}"]`).value;
     return [k, type === "lines" ? v.split("\n").map((x) => x.trim()).filter(Boolean) : type === "number" ? (v === "" ? null : Number(v)) : v];
   }));
-  $("#lab-save").onclick = () => act(() => EDIT ? B.api(`/${t.plural}/${EDIT.id}`, "PUT", read()) : B.api(`/projects/${PID}/${t.plural}`, "POST", read()));
+  const nw = $("#lab-new");
+  if (nw) nw.onclick = () => { EDIT = "new"; OPEN_CK = null; draw(); const f = body.querySelector("[data-f]"); if (f) f.focus(); };
+  const save = $("#lab-save");
+  if (save) save.onclick = () => act(() => EDIT !== "new" ? B.api(`/${t.plural}/${EDIT.id}`, "PUT", read()) : B.api(`/projects/${PID}/${t.plural}`, "POST", read()));
   const cancel = $("#lab-cancel");
   if (cancel) cancel.onclick = () => { EDIT = null; draw(); };
-  body.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => { EDIT = ROWS.find((r) => r.id === +b.dataset.edit); draw(); });
+  body.querySelectorAll("[data-edit]").forEach((el) => el.onclick = (e) => {
+    if (e.target.closest(".lab-ctl")) return;
+    EDIT = ROWS.find((r) => r.id === +el.dataset.edit) || null; OPEN_CK = null; draw(); $("#modal-body").scrollTop = 0;
+  });
+  body.querySelectorAll("[data-openck]").forEach((b) => b.onclick = () => { OPEN_CK = OPEN_CK === +b.dataset.openck ? null : +b.dataset.openck; draw(); });
   body.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => {
-    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "click again"; return; }
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Remove for good?"; return; }
     act(() => B.api(`/${t.plural}/${b.dataset.del}`, "DELETE"));
   });
   body.querySelectorAll("[data-done]").forEach((cb) => cb.onchange = () => act(async () => {
@@ -153,5 +186,6 @@ function wire() {
     const id = +b.dataset.logck;
     const done = [...body.querySelectorAll(`[data-ck="${id}"]`)].filter((x) => x.checked).map((x) => +x.dataset.i);
     await B.api(`/projects/${PID}/check_logs`, "POST", { checklist_id: id, date: today(), done });
+    OPEN_CK = null;
   }));
 }

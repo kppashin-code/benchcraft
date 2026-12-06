@@ -129,6 +129,11 @@ buttons. Do not decorate headings with them.
   shelf, a thin fill bar and "3 of 81"; a search match outlines the card. A card opens the box's
   grid, where a vial is picked, moved or taken out and the box can be removed. The add forms
   stay folded until asked for.
+- **Lab** (`lab.js`, `.lab-*` on the Bench list). One switch for Training, Bookings, Rota, Checks,
+  Approvals, Contacts, Labels and Templates, and the tab's Add button beside the heading. Each
+  record is a row in one bordered list: its name with a muted line under it, its state (to do and
+  pending in amber) and a date. A row opens its form above the list, with Remove inside it; Rota
+  rows carry a Done box and Checks rows a Check off that opens the list for today.
 - **Capture.** Recording starts from anywhere (the top-bar mic, `R`, ⌘⇧R); the Capture page also
   has a one-line box for typed requests. It lists what was said or typed and what it did, each with
   Undo where the change can be undone. It can add, edit, move and delete to-dos, start, open and
