@@ -26,37 +26,23 @@ async function openBench() {
   setReagents(REAGENTS);
   const restock = await api(`/projects/${PROJECT.id}/restock`);
   modal.classList.add("wide");
+  const rank = { out: 0, low: 1 };
+  const rows = [...REAGENTS].sort((x, y) => (rank[x.status] ?? 2) - (rank[y.status] ?? 2));
+  const amount = (r) => r.amount_left == null ? ""
+    : `${r.amount_left}${r.amount_total ? ` of ${r.amount_total}` : ""}${r.unit ? ` ${esc(r.unit)}` : ""}`;
   $("#modal-body").innerHTML = `
-    <h2>The bench</h2>
-
-    ${restock.length ? `<div class="card" style="background:var(--amber-soft);border-color:var(--amber-line)">
-      <h3 style="color:var(--amber)">Tell the lab manager</h3>
-      ${restock.map(r => `<div class="small" style="margin-bottom:5px">
-        <strong>${esc(r.name)}</strong>
-        ${r.status === "out" ? "is out" : `is down to ${r.amount_left}${esc(r.unit)}`}
-        ${r.percent_left != null ? `<span class="muted">(${r.percent_left}%)</span>` : ""}
-        ${r.supplier ? `<span class="muted">, ${esc(r.supplier)} ${esc(r.catalogue)}</span>` : ""}
-      </div>`).join("")}
-      <button class="ghost sm" id="copy-restock" style="margin-top:8px">Copy as a list</button>
-      <span class="tiny muted" id="copied" style="margin-left:8px"></span>
-    </div>` : ""}
-
-    <div class="shelf">
-      ${REAGENTS.map(r => {
+    <div class="bn">
+      <div class="bn-head"><h2>Bench</h2>
+        <div class="row">${restock.length ? `<button class="ghost sm" id="copy-restock">Copy reorder list</button>` : ""}<button class="sm" id="add-reagent">Add</button></div>
+      </div>
+      ${rows.length ? `<div class="bn-list">${rows.map(r => {
         const p = pctLeft(r);
-        return `<div class="vial ${r.status}" data-reagent="${r.id}">
-          ${r.status !== "ok" ? `<div class="flag">${r.status === "out" ? "out" : "low"}</div>` : ""}
-          ${p != null ? `<div class="fill" style="height:${p}%"></div>` : ""}
-          <div class="nm">${esc(r.name)}</div>
-          <div class="sub">${esc(r.supplier || r.kind)}${r.lot ? `, lot ${esc(r.lot)}` : ""}</div>
-          <div class="amt">${r.amount_left != null
-            ? `${r.amount_left}${esc(r.unit)}${r.amount_total ? ` of ${r.amount_total}` : ""}`
-            : `<span class="muted">no amount tracked</span>`}</div>
-          ${r.location ? `<div class="loc">${esc(r.location)}</div>` : ""}
-        </div>`;
-      }).join("")}
-      <div class="vial" id="add-reagent" style="border-style:dashed;justify-content:center;
-        align-items:center;color:var(--ink-3)">+ Add something</div>
+        return `<button class="bn-row ${r.status}" data-reagent="${r.id}">
+          <span class="bn-name"><span>${esc(r.name)}</span>${r.status !== "ok" ? `<span class="bn-flag">${r.status === "out" ? "Out" : "Low"}</span>` : ""}</span>
+          <span class="bn-amt">${p != null ? `<span class="bn-bar"><i style="width:${p}%"></i></span>` : ""}<span>${amount(r)}</span></span>
+          <span class="bn-loc">${esc(r.location || "")}</span>
+        </button>`;
+      }).join("")}</div>` : `<p class="small muted">Nothing on the bench yet.</p>`}
     </div>`;
   modal.showModal();
 
@@ -65,8 +51,9 @@ async function openBench() {
     const text = restock.map(r =>
       `${r.name}${r.lot ? ` (lot ${r.lot})` : ""}: ${r.status === "out" ? "out" : `${r.amount_left}${r.unit} left`}`
       + `${r.supplier ? `, ${r.supplier} ${r.catalogue}` : ""}`).join("\n");
-    try { await navigator.clipboard.writeText(text); $("#copied").textContent = "copied"; }
-    catch { $("#copied").textContent = "copy did not work here"; }
+    try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; }
+    catch { copy.textContent = "Copy failed"; }
+    setTimeout(() => { if (copy.isConnected) copy.textContent = "Copy reorder list"; }, 1600);
   };
   $("#modal-body").querySelectorAll("[data-reagent]").forEach(el =>
     el.onclick = () => openReagent(+el.dataset.reagent));
@@ -78,7 +65,7 @@ async function openReagent(id) {
   const p = pctLeft(r);
   modal.classList.add("wide");
   $("#modal-body").innerHTML = `
-    <button class="link" id="back-bench">back to the bench</button>
+    <button class="link" id="back-bench">Bench</button>
     <h2 style="margin-top:8px">${esc(r.name)}</h2>
     <div class="small muted">${esc(r.kind)}${r.status !== "ok"
       ? ` <span class="pill ${r.status === "out" ? "" : "on"}">${r.status}</span>` : ""}</div>
@@ -176,7 +163,7 @@ async function openReagent(id) {
 function reagentForm(r) {
   const v = (k, d = "") => esc(r && r[k] != null ? r[k] : d);
   $("#modal-body").innerHTML = `
-    <button class="link" id="back-bench2">back to the bench</button>
+    <button class="link" id="back-bench2">Bench</button>
     <h2 style="margin-top:8px">${r ? "Edit" : "Add"}</h2>
     <label>Name</label><input id="f-name" value="${v("name")}">
     <div class="ctx-row rg-2">
