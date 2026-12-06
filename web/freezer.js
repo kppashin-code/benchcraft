@@ -8,7 +8,7 @@ const TYPES = ["-80", "-20", "LN2", "4 °C", "room temp"];
 const EVENTS = ["passaged", "thawed", "frozen", "split", "tested", "discarded", "note"];
 
 let PID = null, EXP = null, ON_CHANGE = null, TAB = "freezer";
-let STORE = [], LINES = [], REAGENTS = [], PICK = null, FIND = "", OPEN_LINE = null;
+let STORE = [], LINES = [], REAGENTS = [], PICK = null, FIND = "", OPEN_LINE = null, BOX = null, FORM = null;
 
 export async function openFreezer(projectId, exp, onChange) {
   PID = projectId; EXP = exp; ON_CHANGE = onChange;
@@ -30,7 +30,8 @@ async function act(fn, errSel = "#fz-err") {
 
 function draw() {
   $("#modal-body").innerHTML = `
-    <h2>${TAB === "freezer" ? "Freezer" : "Cell lines"}</h2>
+    <div class="bn-head"><h2>${TAB === "freezer" ? "Freezer" : "Cell lines"}</h2>
+      ${TAB === "freezer" && !BOX ? `<button class="sm" id="fz-newstore">Add storage</button>` : ""}</div>
     <div class="chips lab-tabs">
       <span class="chip fz-tab ${TAB === "freezer" ? "on" : ""}" data-ftab="freezer">Freezer</span>
       <span class="chip fz-tab ${TAB === "lines" ? "on" : ""}" data-ftab="lines">Cell lines</span>
@@ -44,34 +45,51 @@ function draw() {
 
 function freezerView() {
   const hits = FIND ? STORE.flatMap((s) => s.boxes.flatMap((b) => b.vials.filter((v) => `${v.label} ${v.contents} ${v.notes}`.toLowerCase().includes(FIND.toLowerCase())).map((v) => v.id))) : [];
-  return `
-    <div class="row" style="margin-bottom:12px">
-      <input id="fz-find" placeholder="Find a vial: line, passage, reagent" value="${esc(FIND)}" style="flex:1">
-      ${FIND ? `<span class="tiny muted">${hits.length} found</span>` : ""}
-    </div>
-    ${STORE.length ? STORE.map((s) => `
-      <section class="fz-unit">
-        <div class="fz-unit-head"><strong>${esc(s.name)}</strong> <span class="pill">${esc(s.type)}</span>
-          ${s.location ? `<span class="tiny muted">${esc(s.location)}</span>` : ""}
-          <span style="flex:1"></span><button class="link" data-delstore="${s.id}">remove</button></div>
-        <div class="fz-boxes">
-          ${s.boxes.map((b) => boxView(b, hits)).join("")}
-          <div class="fz-newbox">
-            <input placeholder="New box label" data-boxlabel="${s.id}">
-            <input placeholder="Where: shelf, rack" data-boxpos="${s.id}">
-            <div class="row"><input type="number" min="1" max="12" value="9" data-boxrows="${s.id}" aria-label="Rows" style="width:64px">
-              <span class="tiny muted">x</span><input type="number" min="1" max="12" value="9" data-boxcols="${s.id}" aria-label="Columns" style="width:64px">
-              <button class="ghost" data-addbox="${s.id}">+ Box</button></div>
-          </div>
-        </div>
-      </section>`).join("") : `<p class="small muted">Nothing mapped yet.</p>`}
-    <div class="fz-addstore">
-      <input id="fz-sname" placeholder="Freezer name, e.g. -80 A">
-      <select id="fz-stype">${TYPES.map((t) => `<option>${t}</option>`).join("")}</select>
-      <input id="fz-sloc" placeholder="Room or bench">
-      <button class="ghost" id="fz-addstore">+ Storage</button>
+  const open = BOX && STORE.flatMap((s) => s.boxes.map((b) => ({ b, s }))).find((x) => x.b.id === BOX);
+  if (open) return `
+    <button class="link" id="fz-back">Freezer</button>
+    <div class="fz-boxview">
+      <div class="fz-box-head"><strong>${esc(open.b.label)}</strong><span class="tiny muted">${esc([open.s.name, open.b.position].filter(Boolean).join(", "))}</span>
+        <span class="tiny muted" style="margin-left:auto">${open.b.vials.length} of ${open.b.rows * open.b.cols}</span>
+        <button class="link" data-delbox="${open.b.id}">Remove box</button></div>
+      ${boxView(open.b, hits)}
     </div>
     ${PICK ? pickPanel() : ""}`;
+  return `
+    <div class="row" style="margin-bottom:20px">
+      <input id="fz-find" placeholder="Find a vial" value="${esc(FIND)}" style="flex:1">
+      ${FIND ? `<span class="tiny muted">${hits.length} found</span>` : ""}
+    </div>
+    ${FORM === "store" ? `<div class="fz-form">
+      <input id="fz-sname" placeholder="Name, e.g. -80 freezer A">
+      <select id="fz-stype">${TYPES.map((x) => `<option>${x}</option>`).join("")}</select>
+      <input id="fz-sloc" placeholder="Room">
+      <button id="fz-addstore">Add</button><button class="ghost" data-cancel>Cancel</button>
+    </div>` : ""}
+    ${STORE.length ? STORE.map((s) => `
+      <section class="fz-unit">
+        <div class="fz-unit-head"><strong>${esc(s.name)}</strong>
+          <span class="tiny muted">${esc([s.location, s.boxes.length ? "" : "empty"].filter(Boolean).join(" · "))}</span>
+          <span style="flex:1"></span>
+          ${s.boxes.length ? "" : `<button class="link" data-delstore="${s.id}">Remove</button>`}
+          <button class="link" data-newbox="${s.id}">Add box</button></div>
+        ${FORM === s.id ? `<div class="fz-form">
+          <input placeholder="Box name" id="fz-blabel">
+          <input placeholder="Shelf or rack" id="fz-bpos">
+          <input type="number" min="1" max="12" value="9" id="fz-brows" aria-label="Rows">
+          <input type="number" min="1" max="12" value="9" id="fz-bcols" aria-label="Columns">
+          <button data-addbox="${s.id}">Add</button><button class="ghost" data-cancel>Cancel</button>
+        </div>` : ""}
+        ${s.boxes.length ? `<div class="fz-cards">${s.boxes.map((b) => {
+          const n = b.vials.length, total = b.rows * b.cols, found = b.vials.filter((v) => hits.includes(v.id)).length;
+          return `<button class="fz-card${found ? " hit" : ""}" data-openbox="${b.id}">
+            <span class="fz-card-t">${esc(b.label)}</span>
+            <span class="fz-card-s">${esc(b.position || "")}</span>
+            <span class="bn-bar"><i style="width:${total ? Math.round(100 * n / total) : 0}%"></i></span>
+            <span class="fz-card-n">${found ? `${found} found` : `${n} of ${total}`}</span>
+          </button>`;
+        }).join("")}</div>` : ""}
+      </section>`).join("") : `<p class="small muted">Nothing mapped yet.</p>`}`;
 }
 
 function boxView(b, hits) {
@@ -87,12 +105,7 @@ function boxView(b, hits) {
         : `<button class="fz-cell${sel ? " sel" : ""}" data-cell="${b.id},${r},${c}" aria-label="${esc(pos(r, c))}, empty"></button>`;
     }
   }
-  return `<div class="fz-box">
-    <div class="fz-box-head"><strong>${esc(b.label)}</strong>${b.position ? ` <span class="tiny muted">${esc(b.position)}</span>` : ""}
-      <span class="tiny muted" style="margin-left:auto">${b.vials.length}/${b.rows * b.cols}</span>
-      <button class="link" data-delbox="${b.id}">remove</button></div>
-    <div class="fz-grid" style="grid-template-columns: 18px repeat(${b.cols}, 1fr)">${cells}</div>
-  </div>`;
+  return `<div class="fz-grid" style="grid-template-columns: 18px repeat(${b.cols}, 1fr)">${cells}</div>`;
 }
 
 function findVial(boxId, r, c) {
@@ -203,7 +216,7 @@ function lineDetail(l) {
 
 function wire() {
   const body = $("#modal-body");
-  body.querySelectorAll("[data-ftab]").forEach((c) => c.onclick = () => { TAB = c.dataset.ftab; PICK = null; draw(); });
+  body.querySelectorAll("[data-ftab]").forEach((c) => c.onclick = () => { TAB = c.dataset.ftab; PICK = null; BOX = null; FORM = null; draw(); });
   if (TAB === "lines") {
     body.querySelectorAll("[data-line]").forEach((b) => b.onclick = () => { OPEN_LINE = OPEN_LINE === +b.dataset.line ? null : +b.dataset.line; draw(); });
     const add = $("#ln-add");
@@ -222,14 +235,22 @@ function wire() {
     return;
   }
   const find = $("#fz-find");
-  find.oninput = () => { FIND = find.value; const p = find.selectionStart; draw(); const f = $("#fz-find"); f.focus(); f.setSelectionRange(p, p); };
-  $("#fz-addstore").onclick = () => act(() => B.api(`/projects/${PID}/storages`, "POST", { name: $("#fz-sname").value, type: $("#fz-stype").value, location: $("#fz-sloc").value }));
+  if (find) find.oninput = () => { FIND = find.value; const p = find.selectionStart; draw(); const f = $("#fz-find"); f.focus(); f.setSelectionRange(p, p); };
+  const ns = $("#fz-newstore");
+  if (ns) ns.onclick = () => { FORM = FORM === "store" ? null : "store"; draw(); const f = $("#fz-sname"); if (f) f.focus(); };
+  body.querySelectorAll("[data-newbox]").forEach((b) => b.onclick = () => { FORM = FORM === +b.dataset.newbox ? null : +b.dataset.newbox; draw(); const f = $("#fz-blabel"); if (f) f.focus(); });
+  body.querySelectorAll("[data-cancel]").forEach((b) => b.onclick = () => { FORM = null; draw(); });
+  const as = $("#fz-addstore");
+  if (as) as.onclick = () => act(async () => { await B.api(`/projects/${PID}/storages`, "POST", { name: $("#fz-sname").value, type: $("#fz-stype").value, location: $("#fz-sloc").value }); FORM = null; });
   body.querySelectorAll("[data-delstore]").forEach((b) => b.onclick = () => act(() => B.api(`/storages/${b.dataset.delstore}`, "DELETE")));
-  body.querySelectorAll("[data-addbox]").forEach((b) => b.onclick = () => {
-    const id = b.dataset.addbox, v = (k) => body.querySelector(`[data-${k}="${id}"]`).value;
-    act(() => B.api(`/storages/${id}/boxes`, "POST", { label: v("boxlabel"), position: v("boxpos"), rows: v("boxrows"), cols: v("boxcols") }));
-  });
-  body.querySelectorAll("[data-delbox]").forEach((b) => b.onclick = () => act(() => B.api(`/boxes/${b.dataset.delbox}`, "DELETE")));
+  body.querySelectorAll("[data-addbox]").forEach((b) => b.onclick = () => act(async () => {
+    await B.api(`/storages/${b.dataset.addbox}/boxes`, "POST", { label: $("#fz-blabel").value, position: $("#fz-bpos").value, rows: $("#fz-brows").value, cols: $("#fz-bcols").value });
+    FORM = null;
+  }));
+  body.querySelectorAll("[data-openbox]").forEach((b) => b.onclick = () => { BOX = +b.dataset.openbox; PICK = null; draw(); $("#modal-body").scrollTop = 0; });
+  const back = $("#fz-back");
+  if (back) back.onclick = () => { BOX = null; PICK = null; draw(); };
+  body.querySelectorAll("[data-delbox]").forEach((b) => b.onclick = () => act(async () => { await B.api(`/boxes/${b.dataset.delbox}`, "DELETE"); BOX = null; PICK = null; }));
   body.querySelectorAll("[data-cell]").forEach((c) => c.onclick = () => {
     const [box, row, col] = c.dataset.cell.split(",").map(Number);
     PICK = { box, row, col };
@@ -253,6 +274,6 @@ function wire() {
     const m = /^([A-La-l])(\d{1,2})$/.exec($("#fz-movepos").value.trim());
     if (!m) { $(err).textContent = "Give the new position like B4."; return; }
     const row = m[1].toUpperCase().charCodeAt(0) - 65, col = Number(m[2]) - 1;
-    act(async () => { await B.api(`/vials/${vial.id}`, "PUT", { box_id: Number($("#fz-movebox").value), row, col }); PICK = { box: Number($("#fz-movebox").value), row, col }; }, err);
+    act(async () => { await B.api(`/vials/${vial.id}`, "PUT", { box_id: Number($("#fz-movebox").value), row, col }); PICK = { box: Number($("#fz-movebox").value), row, col }; BOX = PICK.box; }, err);
   };
 }
