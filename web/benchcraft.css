@@ -829,14 +829,29 @@ dialog[open] { animation: pop-in var(--t-med) var(--ease); }
 .weigh-why { font-size: 13.5px; padding: 6px 10px; }
 
 /* Lab */
-.lab-rows { display: grid; gap: 6px; }
 .lab-row { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; padding: 8px 12px; }
 .lab-acts { display: flex; gap: 10px; flex: none; }
-.lab-main { flex: 1; min-width: 0; }
 .lab-check { margin: 0; font-weight: 400; }
-.checks .lab-check { margin: 2px 0; }
+.lab-r .lab-open {
+  display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; justify-content: stretch; gap: 1px; height: auto;
+  padding: 0; background: none; border: 0; color: var(--fg); font-weight: 400; text-align: left; cursor: pointer;
+}
+.lab-r .lab-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.lab-sub { font-size: 12px; color: var(--fg-3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-state { font-size: 12px; color: var(--fg-2); }
+.lab-state.warn { color: var(--warn); }
+.lab-r .lab-ctl { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; font-weight: 400; color: var(--fg-2); }
+.lab-ck { display: grid; gap: 4px; justify-items: start; padding: 10px 16px 14px 28px; border-top: 1px solid var(--border); background: var(--surface-2); }
+.lab-ck button { margin-top: 6px; }
+.lab-ck + .bn-row { border-top: 1px solid var(--border); }
+.lab-edit { margin: 0 0 16px; }
+@media (max-width: 640px) {
+  .lab-r { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .lab-r .bn-loc:not(:has(.lab-ctl)) { display: none; }
+  .lab-r .bn-loc:has(.lab-ctl) { display: block; }
+}
 /* Lab and Freezer tabs: one width for every tab, so the row reads as one even strip. */
-.chips.lab-tabs { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); margin: 6px 0 16px; }
+.chips.lab-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); margin: 0 0 16px; }
 .lab-tabs .chip { justify-content: center; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
 .ctx-row.lab-form { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 .lab-wide { grid-column: 1 / -1; }
@@ -845,7 +860,6 @@ dialog[open] { animation: pop-in var(--t-med) var(--ease); }
   border: 1px dashed var(--border-strong); border-radius: var(--r-md); padding: 12px 14px;
   white-space: pre-wrap; max-width: 360px; min-height: 60px;
 }
-.checks { margin: 6px 0; }
 
 /* Search results and history */
 .sr-out { display: grid; gap: 2px; margin-top: 10px; max-height: 60vh; overflow: auto; }
