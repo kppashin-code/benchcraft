@@ -4,70 +4,185 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Benchcraft</title>
-<meta name="description" content="Benchcraft is a tool that enables high-friction thinking and productive science.">
-<link rel="icon" href="logo-mark.png">
+<meta name="description" content="A lab notebook that runs on your computer and keeps every decision traceable.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap">
 <style>
+/* Tokens copied from web/benchcraft.css */
 :root {
-  --bg: #f1efe9; --surface: #ffffff; --rule: #cfcbc1; --fg: #021c45; --fg-2: #4b5d78; --fg-3: #6f8098; --ai: #1a56b8;
-  --serif: "Source Serif 4", Georgia, serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --bg: #e9e5dc; --surface: #ffffff; --surface-hover: #e3dfd5;
+  --border-strong: #cfcbc1; --fg: #021c45; --fg-2: #3f526f; --fg-3: #4b5f7d; --fg-inv: #f6f4ef;
+  --accent: #021c45; --accent-line: #c3ccdb;
+  --font: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r-sm: 6px; --ease: cubic-bezier(.2, 0, 0, 1); --t-fast: 120ms;
+  color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --bg: #0b1626; --surface: #111f35; --rule: #2a3a55; --fg: #e8ecf3; --fg-2: #a9b6ca; --fg-3: #7e8da5; --ai: #7aa7f0; }
+  :root {
+    --bg: #09111d; --surface: #17263d; --surface-hover: #1b2c45;
+    --border-strong: #2f4767; --fg: #e7edf3; --fg-2: #a9b9ca; --fg-3: #8d9eb2; --fg-inv: #0b1626;
+    --accent: #dbe5f2; --accent-line: #2a4160;
+  }
 }
-:root[data-theme="dark"] { --bg: #0b1626; --surface: #111f35; --rule: #2a3a55; --fg: #e8ecf3; --fg-2: #a9b6ca; --fg-3: #7e8da5; --ai: #7aa7f0; }
 * { box-sizing: border-box; }
-html, body { margin: 0; }
-body { background: var(--bg); color: var(--fg); font-family: var(--serif); font-size: 19px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
-.wrap { max-width: 680px; margin: 0 auto; padding: 0 16px; }
-header { border-bottom: 1px solid var(--rule); }
-header .wrap { display: flex; align-items: center; justify-content: space-between; padding-top: 18px; padding-bottom: 18px; }
-.mark { display: flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font-weight: 600; letter-spacing: .01em; }
-.mark img { height: 22px; width: auto; }
-nav a { font-family: var(--mono); font-size: 13px; color: var(--fg-2); text-decoration: none; margin-left: 20px; }
-nav a:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
-main { padding: 72px 0 64px; }
-.label { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-3); border-bottom: 1px solid var(--rule); padding-bottom: 6px; margin: 0 0 22px; }
-h1 { font-weight: 400; font-size: clamp(30px, 5.4vw, 42px); line-height: 1.2; margin: 0 0 44px; letter-spacing: -.01em; }
-p { margin: 0 0 22px; color: var(--fg); }
-p.aside { color: var(--fg-2); font-style: italic; }
-.get { margin-top: 56px; }
-.links { display: flex; flex-wrap: wrap; gap: 12px; }
-.btn { font-family: var(--mono); font-size: 14px; padding: 10px 16px; border: 1px solid var(--fg); color: var(--fg); text-decoration: none; border-radius: 2px; }
-.btn.primary { background: var(--fg); color: var(--bg); }
-.btn:hover { opacity: .85; }
-footer { border-top: 1px solid var(--rule); }
-footer .wrap { padding-top: 18px; padding-bottom: 28px; font-family: var(--mono); font-size: 12px; color: var(--fg-3); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-footer a { color: var(--fg-3); }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 400 15px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.wrap { max-width: 680px; margin: 0 auto; padding: 32px 24px 40px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.wordmark { display: inline-flex; align-items: center; gap: 8px; color: var(--fg); text-decoration: none; font-size: 17px; font-weight: 600; }
+.wordmark img { display: block; width: 24px; height: 24px; }
+.wordmark .mark-dark { display: none; }
+@media (prefers-color-scheme: dark) { .wordmark .mark-light { display: none; } .wordmark .mark-dark { display: block; } }
+.source { font-size: 14px; font-weight: 500; text-decoration: none; }
+.source:hover { text-decoration: underline; text-underline-offset: 3px; }
+.hero { text-align: center; padding: 72px 0 40px; }
+.hero h1 { margin: 0 auto; max-width: 520px; font-size: 26px; line-height: 1.35; font-weight: 500; letter-spacing: -.005em; }
+.downloads { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 30px; }
+.btn.lead { height: 44px; padding: 0 22px; font-size: 15px; }
+.meta { font-size: 13px; color: var(--fg-3); }
+.meta a { text-decoration: none; border-bottom: 1px solid var(--accent-line); }
+.meta a:hover { border-bottom-color: var(--fg-3); }
+.meta .dot { padding: 0 6px; opacity: .6; }
+.platforms { margin-top: 48px; padding-top: 12px; border-top: 1px solid var(--accent-line); }
+.platforms h2 { margin: 0; font-size: 16px; font-weight: 600; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.platforms h2 .ver { font-size: 13px; font-weight: 400; color: var(--fg-3); }
+.prow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--accent-line); }
+.prow:last-of-type { border-bottom: 0; }
+.pname { font-size: 14px; font-weight: 600; }
+.pname span { display: block; font-size: 13px; font-weight: 400; color: var(--fg-3); }
+.pfiles { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.btn.file { height: 32px; padding: 0 12px; font-size: 13px; }
+.pnote { margin: 14px 0 0; font-size: 13px; line-height: 1.55; color: var(--fg-3); }
+.pnote code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px;
+  border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--fg);
+  font: 500 14px/1 var(--font); text-decoration: none;
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+.btn:hover { background: var(--surface-hover); }
+.btn.primary { background: var(--fg); border-color: var(--fg); color: var(--fg-inv); }
+.btn.primary:hover { background: color-mix(in srgb, var(--fg) 86%, var(--surface)); border-color: color-mix(in srgb, var(--fg) 86%, var(--surface)); }
+.free { margin-top: 12px; font-size: 13px; color: var(--fg-3); }
+.reasons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 24px; }
+.reasons section { border-top: 1px solid var(--accent-line); padding-top: 12px; }
+.reasons h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.reasons p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--fg-2); }
+footer { display: flex; justify-content: space-between; gap: 16px; margin-top: 48px; padding-top: 12px; border-top: 1px solid var(--accent-line); font-size: 13px; color: var(--fg-3); }
+footer a { text-decoration: none; }
+footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 640px) {
+  .wrap { padding: 24px 20px 32px; }
+  .hero { padding: 56px 0 32px; }
+  .hero h1 { font-size: 22px; }
+  .reasons { grid-template-columns: 1fr; gap: 20px; }
+  .prow { flex-direction: column; align-items: stretch; gap: 10px; }
+  .pfiles { justify-content: flex-start; }
+  .btn.lead { width: 100%; }
+  .downloads { align-items: stretch; text-align: center; }
+}
 </style>
 </head>
 <body>
-<header><div class="wrap">
-  <a class="mark" href="./"><img src="logo-mark.png" alt="">Benchcraft</a>
-  <nav><a href="https://github.com/kppashin-code/benchcraft">Source</a><a href="https://github.com/kppashin-code/benchcraft/releases">Download</a></nav>
-</div></header>
+<div class="wrap">
+  <header>
+    <a class="wordmark" href="./" aria-label="Benchcraft">
+      <img class="mark-light" src="logo-mark-clear.png" alt=""><img class="mark-dark" src="logo-mark.png" alt=""><span>Benchcraft</span>
+    </a>
+    <a class="source" href="https://github.com/kppashin-code/benchcraft">Source on GitHub</a>
+  </header>
 
-<main><div class="wrap">
-  <h1>Benchcraft is a tool that enables high-friction thinking and productive science.</h1>
-
-  <p>I had a lot of conversations recently about building with autonomy in mind, specifically regarding the balance between judgement and reckoning, especially how judgement is something that we have to establish for ourselves outside of algorithms (akin to taste). Meanwhile, reckoning can be easily duplicated by AI in rote tasks. The ultimate goal of LLMs is to help augment our human abilities, not replace them and weaken our capacities; thus, Benchcraft is a tool that enables scientists to form their view first, then entertain alternative arguments (from LLMs, alternative literature, peers, etc.)</p>
-
-  <p class="aside">This repo is for the public and researchers, also myself down the line.</p>
-
-  <section class="get">
-    <h2 class="label">Get it</h2>
-    <div class="links">
-      <a class="btn primary" href="https://github.com/kppashin-code/benchcraft/releases">Download</a>
-      <a class="btn" href="https://github.com/kppashin-code/benchcraft">Source on GitHub</a>
+  <main>
+    <div class="hero">
+      <h1>A lab notebook that runs on your computer and keeps every decision traceable.</h1>
+      <div class="downloads">
+        <a class="btn primary lead" id="lead-download"
+           href="https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_aarch64.dmg"
+           download>Download for macOS<span class="sr-only"> (Apple silicon)</span></a>
+        <div class="meta">
+          <span id="lead-detail">Apple silicon &middot; v0.1.0</span><span class="dot">&middot;</span>free and open source<span class="dot">&middot;</span><a href="#downloads">all platforms</a>
+        </div>
+      </div>
     </div>
-  </section>
-</div></main>
 
-<footer><div class="wrap">
-  <span>Kristine Pashin</span>
-  <span>MIT License</span>
-</div></footer>
+    <div class="reasons">
+      <section>
+        <h2>Local notebook</h2>
+        <p>Entries, protocols and results stay on your computer. Nothing goes to a model unless you ask.</p>
+      </section>
+      <section>
+        <h2>Your own AI key</h2>
+        <p>Agentic assistance runs on your own Claude or ChatGPT plan or key, so you hold the bill and the data.</p>
+      </section>
+      <section>
+        <h2>Traceable decisions</h2>
+        <p>Each result links back to the protocol, the materials and the reasoning behind it.</p>
+      </section>
+    </div>
+
+    <section class="platforms" id="downloads">
+      <h2>All downloads <span class="ver">v0.1.0 &middot; <a href="https://github.com/kppashin-code/benchcraft/releases/latest">release notes</a></span></h2>
+
+      <div class="prow">
+        <div class="pname">macOS<span>11 or newer</span></div>
+        <div class="pfiles">
+          <a class="btn file" href="https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_aarch64.dmg" download>Apple silicon .dmg</a>
+          <a class="btn file" href="https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_x64.dmg" download>Intel .dmg</a>
+        </div>
+      </div>
+
+      <div class="prow">
+        <div class="pname">Windows<span>64-bit</span></div>
+        <div class="pfiles">
+          <a class="btn file" href="https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_x64-setup.exe" download>Installer .exe</a>
+          <a class="btn file" href="https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_x64_en-US.msi" download>.msi</a>
+        </div>
+      </div>
+
+      <div class="prow">
+        <div class="pname">Linux<span>x86-64</span></div>
+        <div class="pfiles">
+          <a class="btn file" href="https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_amd64.AppImage" download>Most distros .AppImage</a>
+          <a class="btn file" href="https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft_0.1.0_amd64.deb" download>Debian, Ubuntu .deb</a>
+          <a class="btn file" href="https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/Benchcraft-0.1.0-1.x86_64.rpm" download>Fedora, RHEL .rpm</a>
+        </div>
+      </div>
+
+      <p class="pnote">These builds are not code-signed yet, so the operating system will ask the first time.
+      On macOS, open Applications, right-click Benchcraft and choose Open. On Windows, choose More info, then Run anyway.
+      You can also <a href="https://github.com/kppashin-code/benchcraft#installation">build it yourself</a> from the source.</p>
+    </section>
+  </main>
+
+  <footer>
+    <span>The Pashin Collective</span>
+    <a href="https://github.com/kppashin-code/benchcraft/blob/main/LICENSE">MIT licence</a>
+  </footer>
+</div>
+<script>
+(function () {
+  var base = "https://github.com/kppashin-code/benchcraft/releases/download/v0.1.0/";
+  var p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || "").toLowerCase();
+  var ua = (navigator.userAgent || "").toLowerCase();
+  var builds = {
+    mac: { file: "Benchcraft_0.1.0_aarch64.dmg", label: "Download for macOS", detail: "Apple silicon" },
+    windows: { file: "Benchcraft_0.1.0_x64-setup.exe", label: "Download for Windows", detail: "64-bit installer" },
+    linux: { file: "Benchcraft_0.1.0_amd64.AppImage", label: "Download for Linux", detail: "AppImage, x86-64" }
+  };
+  // Every Mac browser says "Intel Mac OS X" in its UA, so Mac defaults to Apple
+  // silicon, the common case, and the Intel .dmg sits in the list below.
+  var key = /mac|iphone|ipad/.test(p) ? "mac" : /win/.test(p) ? "windows" : (/linux|x11/.test(p) && !/android/.test(ua)) ? "linux" : "mac";
+  var b = builds[key];
+  var btn = document.getElementById("lead-download");
+  var detail = document.getElementById("lead-detail");
+  if (!btn || !b) return;
+  btn.href = base + b.file;
+  btn.innerHTML = b.label + '<span class="sr-only"> (' + b.detail + ')</span>';
+  if (detail) detail.textContent = b.detail + " \u00b7 v0.1.0";
+})();
+</script>
 </body>
 </html>
