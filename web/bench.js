@@ -29,7 +29,7 @@ async function openBench() {
   const rank = { out: 0, low: 1 };
   const rows = [...REAGENTS].sort((x, y) => (rank[x.status] ?? 2) - (rank[y.status] ?? 2));
   const amount = (r) => r.amount_left == null ? ""
-    : `${r.amount_left}${r.amount_total ? ` of ${r.amount_total}` : ""}${r.unit ? ` ${esc(r.unit)}` : ""}`;
+    : `${esc(r.amount_left)}${r.amount_total ? ` of ${esc(r.amount_total)}` : ""}${r.unit ? ` ${esc(r.unit)}` : ""}`;
   $("#modal-body").innerHTML = `
     <div class="bn">
       <div class="bn-head"><h2>Bench</h2>
