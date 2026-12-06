@@ -287,12 +287,15 @@ kbd {
   grid-template-columns: minmax(0, 1fr) var(--panel-w); grid-template-rows: auto auto minmax(0, 1fr);
   background: var(--page);
 }
-/* The side panel sits beside whatever fills the page: an entry, Today, To-do or a tool. */
+/* The side panel sits beside an open entry only; other pages and tool pages take the full width. */
 .workspace > .topbar, .workspace > .panebar { grid-column: 1 / -1; }
 .workspace > .wrap, .workspace > #todoview, .workspace > dialog.tool-page[open]:not([data-overlay]) { grid-column: 1; grid-row: 3; }
 .workspace > .pane.right { grid-column: 2; grid-row: 3; }
 .app.panel-off .workspace { grid-template-columns: minmax(0, 1fr); }
 .app.panel-off .workspace > .pane.right { display: none; }
+body:not([data-page="notebook"]) .app .workspace, .app .workspace.paged { grid-template-columns: minmax(0, 1fr); }
+body:not([data-page="notebook"]) .app .workspace > .pane.right, .app .workspace.paged > .pane.right,
+body:not([data-page="notebook"]) #btn-panel, .workspace.paged #btn-panel { display: none; }
 .topbar {
   flex: none; height: var(--topbar-h); display: flex; align-items: center; gap: 8px;
   padding: 0 8px 0 12px; border-bottom: 1px solid var(--border);
@@ -1299,6 +1302,11 @@ body:has(.td-lift) { cursor: grabbing; user-select: none; -webkit-user-select: n
 .td-side .td-row + .td-row { border-top: 1px solid var(--border); }
 .td-row-t { font: 500 13.5px/1.4 var(--font); color: var(--fg); text-align: left; text-decoration: none; }
 .td-side > .link { margin-top: 6px; font-size: 12.5px; }
+.td-sched { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; padding: 4px 0; font-size: 13px; }
+.td-side > .plan-edit { margin-top: 8px; font-size: 12.5px; }
+.td-side > .plan-edit + .plan-edit { margin-top: 2px; }
+.td-side > .plan-edit summary { display: inline-flex; align-items: center; gap: 6px; }
+.td-side > .plan-edit summary svg { width: 14px; height: 14px; }
 @media (max-width: 640px) {
   .fi { grid-template-columns: 28px minmax(0, 1fr) 14px; }
   .fi-meta { display: none; }
