@@ -128,7 +128,8 @@ buttons. Do not decorate headings with them.
   first.
 - **To-do board.** Cards move by dragging: the card lifts and follows the pointer, a gap opens
   where it will land, the other cards slide aside and it settles into place (180ms). On touch,
-  press and hold to pick a card up. Alt and an arrow moves the focused card a column.
+  press and hold to pick a card up. Alt and an arrow moves the focused card a column. The
+  Notes box has the plain hint "Type a note".
 - **Panel (right, 320px, toggled with `]`).** Reference, papers and data for the last
   entry that was open. It shows beside the notebook only; Today, To-do, Capture and every tool
   page take the full width.
