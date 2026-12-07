@@ -153,7 +153,8 @@ buttons. Do not decorate headings with them.
   where it will land, the other cards slide aside and it settles into place (180ms). On touch,
   press and hold to pick a card up. Alt and an arrow moves the focused card a column. Columns
   are neutral (`--surface-2`, the same for General, In progress and Completed); the column name
-  carries the state, not a tint. A card's due date ("Due Dec 13") never wraps onto two lines.
+  carries the state, not a tint. A card's due date ("Due Dec 13") never wraps onto two lines. The
+  Notes box has the plain hint "Type a note".
 - **Panel (right, 320px, toggled with `]`).** Reference, papers and data for the last
   entry that was open. It shows beside the notebook only; Today, To-do, Capture and every tool
   page take the full width.

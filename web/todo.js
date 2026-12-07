@@ -146,7 +146,7 @@ function draw() {
     <div id="td-body">${VIEW === "board" ? board() : VIEW === "table" ? table() : everything()}</div>
     <section class="td-notes">
       <h3>Notes</h3>
-      <textarea id="td-notes" rows="8" placeholder="Notes" aria-label="Notes">${esc(NOTES.body)}</textarea>
+      <textarea id="td-notes" rows="8" placeholder="Type a note" aria-label="Notes">${esc(NOTES.body)}</textarea>
       <div class="tiny muted" id="td-notes-saved">${NOTES.updated_at ? `Saved ${when(NOTES.updated_at)}` : ""}</div>
     </section>
   </div>`;
