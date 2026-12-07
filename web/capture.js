@@ -2,6 +2,7 @@
 // asks before anything is saved. The dialog listens for a spoken yes, no or correction.
 import * as B from "./lib/backend.js";
 import { SECTIONS, describeSave, parsePos, STATUS_NAME, replyKind } from "./lib/voice.js";
+import { day } from "./lib/dates.js";
 
 const api = B.api;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -102,7 +103,6 @@ export async function undoSave(a) {
 export function describeAction(a, ctx) {
   const entry = (id) => id === "new" ? "the new entry" : (ctx.entries || []).find((e) => String(e.id) === String(id))?.title || "";
   const todo = (id) => (ctx.todos || []).find((t) => String(t.id) === String(id))?.title || "";
-  const day = (d) => d ? new Date(d + "T12:00").toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) : "";
   switch (a.type) {
     case "save": return describeSave(a, ctx);
     case "new_entry": return { icon: "notebook-pen", head: "Notebook · new entry", rows: [["Title", a.title]] };

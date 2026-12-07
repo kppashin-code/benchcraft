@@ -988,7 +988,7 @@ route("DELETE", "/figures/{id}", async ({ id }) => { const f = need("figure", id
 
 route("POST", "/challenges/{id}/weigh", async ({ id }, b) => {
   const ch = need("challenge", id, "second opinion");
-  if (!["moves", "not", "unsure"].includes(b.stance)) fail("Pick whether it moves you.");
+  if (!["moves", "not", "unsure"].includes(b.stance)) fail("Pick Likely, Unlikely or Can't tell.");
   const index = Number(b.index);
   if (!(index >= 0 && index < ((ch.blind && ch.blind.explanations) || []).length)) fail("No such possibility.");
   await ins("weigh", { challenge_id: ch.id, index, stance: b.stance, reason: String(b.reason || "").trim() });
@@ -1269,7 +1269,7 @@ route("POST", "/experiments/{id}/advice", async ({ id }, b) => {
 route("PUT", "/advice/{id}", async ({ id }, b) => {
   const a = need("advice", id, "advice");
   const f = {};
-  if ("stance" in b) { if (b.stance && !["moves", "not", "unsure"].includes(b.stance)) fail("Pick whether it moves you."); f.stance = b.stance || null; f.weighed_at = now(); }
+  if ("stance" in b) { if (b.stance && !["moves", "not", "unsure"].includes(b.stance)) fail("Pick Agree, Disagree or Undecided."); f.stance = b.stance || null; f.weighed_at = now(); }
   if ("my_reason" in b) f.my_reason = String(b.my_reason || "").trim();
   if ("outcome" in b) f.outcome = String(b.outcome || "").trim();
   await upd(a, f);

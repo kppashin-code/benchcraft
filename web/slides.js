@@ -14,19 +14,13 @@ const SPIN = `<span class="spin"><svg viewBox="0 0 16 16" fill="none" stroke="cu
   stroke-width="2" stroke-linecap="round"><circle cx="8" cy="8" r="6" opacity=".25"/>
   <path d="M8 2a6 6 0 0 1 6 6"/></svg></span>`;
 
-// Small drawings of each template, in the page's own colours.
-const THUMB = {
-  plain: `<span class="sl-thumb"><i class="t"></i><i class="r"></i><i class="l"></i><i class="l s"></i></span>`,
-  lab: `<span class="sl-thumb two"><i class="t"></i><span><i class="l"></i><i class="l s"></i></span><i class="box"></i></span>`,
-};
-
 export function openSlides(project, exp, folders, ai) {
   CTX = { project, exp, folders, ai };
   const modal = document.getElementById("modal");
   modal.classList.add("wide");
   const folder = exp && exp.folder_id ? folders.find((f) => f.id === exp.folder_id) : null;
   $("#modal-body").innerHTML = `<div class="bn sl">
-    <div class="bn-head"><h2>Slides</h2>${ai ? `<button class="ai" id="sl-go">Make slides</button>` : `<button class="ghost" id="sl-ai">Turn on assistance</button>`}</div>
+    <div class="bn-head"><h2>Slides</h2>${ai ? `<button class="ai" id="sl-go">Make slides</button>` : `<button class="quiet sm" id="sl-ai">Turn on assistance</button>`}</div>
     <div class="sl-from"><label for="sl-scope">From</label>
     <select id="sl-scope">
       ${exp ? `<option value="exp">This entry: ${esc(exp.title)}</option>` : ""}
@@ -36,7 +30,7 @@ export function openSlides(project, exp, folders, ai) {
     </select></div>
     <h3 class="sl-h">Template</h3>
     <div class="sl-tpls" role="radiogroup" aria-label="Template">
-      ${TEMPLATES.map((t) => `<button class="sl-tpl${t.id === TPL ? " on" : ""}" role="radio" aria-checked="${t.id === TPL}" data-tpl="${t.id}">${THUMB[t.id]}<span>${esc(t.name)}</span></button>`).join("")}
+      ${TEMPLATES.map((t) => `<label class="sl-tpl"><input type="radio" name="sl-tpl" value="${t.id}" data-tpl="${t.id}" ${t.id === TPL ? "checked" : ""}>${esc(t.name)}</label>`).join("")}
     </div>
     <div class="err" id="sl-err"></div>
     <div id="sl-decks"></div>
@@ -50,10 +44,7 @@ export function openSlides(project, exp, folders, ai) {
   };
   if (!modal.open) modal.showModal();
   DECK_ID = null;
-  document.querySelectorAll("[data-tpl]").forEach((b) => b.onclick = () => {
-    TPL = b.dataset.tpl;
-    document.querySelectorAll("[data-tpl]").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", String(x === b)); });
-  });
+  document.querySelectorAll("[data-tpl]").forEach((b) => b.onchange = () => { if (b.checked) TPL = b.dataset.tpl; });
   B.api(`/projects/${project.id}/decks`).then((ds) => {
     if (!ds.length || !$("#sl-decks")) return;
     $("#sl-decks").innerHTML = `<h3 class="sl-h">Your decks</h3><div class="bn-list">${ds.map((d) => `<button class="bn-row sl-deck" data-deck="${d.id}">

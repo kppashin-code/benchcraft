@@ -1,13 +1,12 @@
 // Lab admin: the records every lab keeps, in one window opened from the bookmarks bar.
 import * as B from "./lib/backend.js";
 import { protocolLibrary, findProtocols } from "./lib/labrecords.js";
+import { day, time } from "./lib/dates.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const $ = (s, root = document) => root.querySelector(s);
-const today = () => new Date().toISOString().slice(0, 10);
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const day = (iso) => { const d = String(iso || "").slice(0, 10).split("-"); return d.length === 3 && MONTHS[+d[1] - 1] ? `${+d[2]} ${MONTHS[+d[1] - 1]}` : ""; };
-const time = (iso) => String(iso || "").slice(11, 16);
+// Today as a date box wants it ("2026-12-06"), in local time, not UTC.
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const cap = (s) => { s = String(s ?? ""); return s ? s[0].toUpperCase() + s.slice(1) : ""; };
 const join = (...xs) => xs.filter(Boolean).join(" · ");
 // Pending and to do read the same on every tab: amber, as DESIGN.md says.
@@ -147,7 +146,7 @@ function draw() {
   if (VIEW != null) return drawView(t);
   $("#modal-body").innerHTML = `<div class="bn">
     <div class="bn-head"><h2>Lab</h2>${t && !EDIT ? `<button class="sm" id="lab-new">${t.add}</button>` : ""}</div>
-    <div class="chips lab-tabs">${ORDER.filter(tabOn).map((k) => `<span class="chip fz-tab ${k === TAB ? "on" : ""}" data-lt="${k}">${k === "labels" ? "Labels" : TABS[k].label}</span>`).join("")}</div>
+    <div class="set-tabs" role="tablist">${ORDER.filter(tabOn).map((k) => `<button role="tab" aria-selected="${k === TAB}" class="${k === TAB ? "on" : ""}" data-lt="${k}">${k === "labels" ? "Labels" : TABS[k].label}</button>`).join("")}</div>
     ${TAB === "labels" ? labels() : TAB === "protocols" ? `${EDIT ? form(t) : ""}${protocolList()}` : `
       ${EDIT ? form(t) : ""}
       ${ROWS.length ? `<div class="bn-list">${ROWS.map(row).join("")}</div>` : EDIT ? "" : `<p class="small muted">Nothing here yet.</p>`}`}
@@ -199,7 +198,7 @@ function protocolView(t) {
       ${p.lab && !EDIT ? `<button class="ghost sm" id="lab-edit">Edit</button>` : ""}
       ${NAV.newEntry ? `<button class="sm" id="pr-new">New entry</button>` : ""}</div></div>
     <div class="rec-sub">${esc(join(p.lab ? "Lab" : "Built-in", steps.length ? plural(steps.length, "step") : ""))}${
-      added ? ` · added <span class="rec-mono">${esc(added.slice(0, 10))}</span>` : ""}</div>
+      added ? ` · added ${esc(day(added))}` : ""}</div>
     ${p.caution ? `<div class="rec-caution">${esc(p.caution)}</div>` : ""}
     ${EDIT ? form(t) : ""}
     ${steps.length ? `<div class="rec-label">Steps</div><div class="bn-list pr-steps">${shown.map((st, i) =>
@@ -211,7 +210,7 @@ function protocolView(t) {
     ${p.used.length ? `<div class="bn-list">${p.used.map((e) => `<button class="bn-row lab-r" data-entry="${e.id}">
       <span class="bn-name"><span>${esc(e.title)}</span>${ctxLine(e) ? `<span class="lab-sub">${esc(ctxLine(e))}</span>` : ""}</span>
       <span class="lab-state">${done(e) ? "Done" : "Running"}</span>
-      <span class="bn-loc rec-mono">${esc(String(e.created_at || "").slice(0, 10))}</span>
+      <span class="bn-loc">${esc(day(e.created_at))}</span>
     </button>`).join("")}</div>` : `<p class="small muted">Not used yet.</p>`}` : ""}`;
 }
 

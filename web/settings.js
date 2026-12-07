@@ -57,12 +57,15 @@ const unlinkAll = `<div class="conn-foot"><button class="quiet sm" id="set-unlin
 
 // A row with a muted line under its name; the line is repainted by the row's own state.
 const subRow = (id, name, sub) => `<div class="conn-row" data-conn="${id}"><div class="conn-name">${name}<div class="conn-sub">${sub}</div></div><div class="conn-state">${SPIN}</div><div class="conn-act"></div></div>`;
-// Settings > Connections > Transcription: the on-device model, then the words it listens for.
+// Settings > Connections > Transcription: the on-device model.
 const MODEL_NAME = "Whisper large-v3 turbo";
 const modelLine = (mb) => `${MODEL_NAME} · <span class="mono">${esc(mb)} MB</span>`;
 const voiceRows = (mb) => `<div class="conn-list" id="set-voice">
       ${subRow("voice", "On-device transcription", modelLine(mb))}
-      ${subRow("terms", "Terms", "Glossary, reagents and entry titles")}
+    </div>`;
+// Settings > Connections > Terms, a section of its own: the words transcription listens for.
+const termsRows = () => `<div class="conn-list" id="set-terms">
+      <div class="conn-row" data-conn="terms"><div class="conn-name">Glossary, reagents and entry titles</div><div class="conn-state">${SPIN}</div><div class="conn-act"></div></div>
     </div>`;
 
 // Settings > Lab features: one switch per feature (BenchShell keeps them in this browser).
@@ -226,5 +229,5 @@ function googleSetup() {
   dlg.showModal();
 }
 
-export { subRow, voiceRows, modelLine, featuresBody, wireFeatures, connBad, connSub };
+export { subRow, voiceRows, termsRows, modelLine, featuresBody, wireFeatures, connBad, connSub };
 export { UNLINKABLE, connRow, AI_ROWS, CONN_ROWS, aiRow, KEY_SPEC, setFolded, keyRow, foldSec, unlinkAll, unlinkedNow, themeBody, connState, syncActs, connOk, connOff, connWait, settingsOpen, setErr, LOGIN, waitFor, wireSignOut, paintGoogle };

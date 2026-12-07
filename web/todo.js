@@ -1,5 +1,6 @@
 // The to-do tab: one list, seen as a board, a toggle list or a table, with notes underneath.
 import * as B from "./lib/backend.js";
+import { day, dayTime } from "./lib/dates.js";
 
 const COLS = [
   ["general", "General"],
@@ -43,12 +44,7 @@ const live = () => TODOS.filter((t) => !t.trashed_at);
 const inCol = (st) => live().filter((t) => t.status === st);
 const byId = (id) => TODOS.find((t) => t.id === id);
 const expTitle = (id) => (EXPS.find((e) => e.id === id) || {}).title || "";
-const when = (iso) => {
-  if (!iso) return "";
-  const d = new Date(iso), today = new Date();
-  const t = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  return d.toDateString() === today.toDateString() ? `Today at ${t}` : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} at ${t}`;
-};
+const when = (iso) => dayTime(iso);
 
 function lead(t) {
   if (t.icon) return `<span class="td-emoji">${esc(t.icon)}</span>`;
@@ -65,7 +61,7 @@ function cardTitle(t) {
 
 function meta(t) {
   const bits = [];
-  if (t.due) bits.push(`due ${esc(t.due)}`);
+  if (t.due) bits.push(`<span class="td-due">Due ${esc(day(t.due))}</span>`);
   if (t.experiment_id && expTitle(t.experiment_id)) bits.push(esc(expTitle(t.experiment_id)));
   return bits.length ? `<div class="td-meta">${bits.join(" · ")}</div>` : "";
 }
@@ -146,11 +142,11 @@ function draw() {
   ROOT.innerHTML = `<div class="td-wrap">
     <h2 class="td-h">To-do list</h2>
     ${favourites()}
-    <div class="td-views" role="tablist">${views.map(([v, l]) => `<button role="tab" aria-selected="${VIEW === v}" class="td-view ${VIEW === v ? "on" : ""}" data-view="${v}">${l}</button>`).join("")}</div>
+    <div class="set-tabs td-views" role="tablist">${views.map(([v, l]) => `<button role="tab" aria-selected="${VIEW === v}" class="${VIEW === v ? "on" : ""}" data-view="${v}">${l}</button>`).join("")}</div>
     <div id="td-body">${VIEW === "board" ? board() : VIEW === "table" ? table() : everything()}</div>
     <section class="td-notes">
       <h3>Notes</h3>
-      <textarea id="td-notes" rows="8" placeholder="Anything that isn't a task: plans for the week, things to remember, who to email.">${esc(NOTES.body)}</textarea>
+      <textarea id="td-notes" rows="8" placeholder="Notes" aria-label="Notes">${esc(NOTES.body)}</textarea>
       <div class="tiny muted" id="td-notes-saved">${NOTES.updated_at ? `Saved ${when(NOTES.updated_at)}` : ""}</div>
     </section>
   </div>`;
@@ -292,7 +288,7 @@ async function newInline(st) {
   const host = ROOT.querySelector(`[data-new="${st}"]`);
   const input = document.createElement("input");
   input.className = "td-input";
-  input.placeholder = "Name the task, then press Enter";
+  input.placeholder = "Name";
   host.replaceWith(input);
   input.focus();
   let done = false;

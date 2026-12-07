@@ -1,6 +1,8 @@
 // The bench: reagents on the shelf, what is in them and where they were used.
 import * as B from "./lib/backend.js";
 import { reorderDraft, reagentNames } from "./lib/labrecords.js";
+import { day } from "./lib/dates.js";
+import { unit } from "./lib/units.js";
 
 const $ = (s) => document.querySelector(s);
 const cap = (s) => { s = String(s ?? ""); return s ? s[0].toUpperCase() + s.slice(1) : ""; };
@@ -33,7 +35,7 @@ async function openBench() {
   const rank = { out: 0, low: 1 };
   const rows = [...REAGENTS].sort((x, y) => (rank[x.status] ?? 2) - (rank[y.status] ?? 2));
   const amount = (r) => r.amount_left == null ? ""
-    : `${esc(r.amount_left)}${r.amount_total ? ` of ${esc(r.amount_total)}` : ""}${r.unit ? ` ${esc(r.unit)}` : ""}`;
+    : `${esc(r.amount_left)}${r.amount_total ? ` of ${esc(r.amount_total)}` : ""}${r.unit ? ` ${esc(unit(r.unit))}` : ""}`;
   $("#modal-body").innerHTML = `
     <div class="bn">
       <div class="bn-head"><h2 tabindex="-1" autofocus>Bench</h2>
@@ -53,7 +55,7 @@ async function openBench() {
   const copy = $("#copy-restock");
   if (copy) copy.onclick = async () => {
     const text = restock.map(r =>
-      `${r.name}${r.lot ? ` (lot ${r.lot})` : ""}: ${r.status === "out" ? "out" : `${r.amount_left}${r.unit} left`}`
+      `${r.name}${r.lot ? ` (lot ${r.lot})` : ""}: ${r.status === "out" ? "out" : `${r.amount_left} ${unit(r.unit)}`.trim() + " left"}`
       + `${r.supplier ? `, ${r.supplier} ${r.catalogue}` : ""}`).join("\n");
     try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; }
     catch { copy.textContent = "Copy failed"; }
@@ -79,11 +81,11 @@ async function openReagent(id) {
       ${r.lot ? `<dt>Lot</dt><dd class="rec-mono">${esc(r.lot)}</dd>` : ""}
       ${r.concentration ? `<dt>Concentration</dt><dd class="rec-mono">${esc(r.concentration)}</dd>` : ""}
       ${r.amount_left != null ? `<dt>Left</dt><dd><span class="rec-mono">${r.amount_left}${
-        r.amount_total ? ` of ${r.amount_total}` : ""}${r.unit ? ` ${esc(r.unit)}` : ""}</span>${
+        r.amount_total ? ` of ${r.amount_total}` : ""}${r.unit ? ` ${esc(unit(r.unit))}` : ""}</span>${
         p != null ? ` <span class="muted">(${p}%)</span>` : ""}</dd>` : ""}
       ${r.location ? `<dt>Where</dt><dd>${esc(r.location)}</dd>` : ""}
-      ${r.opened_at ? `<dt>Opened</dt><dd class="rec-mono">${esc(r.opened_at)}</dd>` : ""}
-      ${r.expires_at ? `<dt>Expires</dt><dd class="rec-mono">${esc(r.expires_at)}</dd>` : ""}
+      ${r.opened_at ? `<dt>Opened</dt><dd>${esc(day(r.opened_at))}</dd>` : ""}
+      ${r.expires_at ? `<dt>Expires</dt><dd>${esc(day(r.expires_at))}</dd>` : ""}
     </dl>
     ${r.notes ? `<p class="small" style="margin-top:14px">${esc(r.notes)}</p>` : ""}
 
@@ -114,15 +116,15 @@ async function openReagent(id) {
     <h3 style="margin-top:24px">Used in</h3>
     ${r.uses.length ? r.uses.map(u => `<div class="small" style="margin-bottom:5px">${[
       u.experiment_title ? `<strong>${esc(u.experiment_title)}</strong>` : "<em>No entry</em>",
-      u.amount ? `<span class="rec-mono">${esc(u.amount)}${r.unit ? ` ${esc(r.unit)}` : ""}</span>` : "",
+      u.amount ? `<span class="rec-mono">${esc(u.amount)}${r.unit ? ` ${esc(unit(r.unit))}` : ""}</span>` : "",
       u.note ? esc(u.note) : ""].filter(Boolean).join(", ")}
-      <span class="muted tiny">${u.created_at.slice(0, 10)}</span>
+      <span class="muted tiny">${esc(day(u.created_at))}</span>
       <button class="link" data-deluse="${u.id}">Undo</button>
     </div>`).join("") : `<div class="small muted">Not logged against anything yet.</div>`}
 
     <button class="quiet sm" id="use-open" style="margin-top:8px">Log use</button>
     <div class="rg-line rg-use" id="use-form" hidden>
-      <input id="use-amt" type="number" step="any" placeholder="Amount${r.unit ? ` (${esc(r.unit)})` : ""}" aria-label="Amount">
+      <input id="use-amt" type="number" step="any" placeholder="Amount${r.unit ? ` (${esc(unit(r.unit))})` : ""}" aria-label="Amount">
       <input id="use-note" placeholder="What for" aria-label="What for">
       <button class="ghost" id="use-add">${EXP ? "Log here" : "Log"}</button>
     </div>

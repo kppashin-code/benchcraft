@@ -3,6 +3,7 @@ import * as B from "./lib/backend.js";
 import * as platform from "./lib/platform.js";
 import { buildDocx, DOCX_TYPE } from "./lib/docx.js";
 import { weekOf } from "./lib/week.js";
+import { day, time } from "./lib/dates.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -19,16 +20,11 @@ async function api(path, method = "GET", body) {
 }
 
 // The week, compiled straight from the record, for supervision or your own Friday look back.
-const WK_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const WK_DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const wkDate = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
 const wkYmd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-// "Mon 1 – Sun 7 Dec", "Mon 30 Nov – Sun 6 Dec", with the year only when it is not this one.
-function weekRange(from, to) {
-  const a = wkDate(from), b = wkDate(to), yr = b.getFullYear() !== new Date().getFullYear() ? ` ${b.getFullYear()}` : "";
-  const left = `${WK_DAY[a.getDay()]} ${a.getDate()}${a.getMonth() !== b.getMonth() ? ` ${WK_MON[a.getMonth()]}` : ""}${a.getFullYear() !== b.getFullYear() ? ` ${a.getFullYear()}` : ""}`;
-  return `${left} – ${WK_DAY[b.getDay()]} ${b.getDate()} ${WK_MON[b.getMonth()]}${yr}`;
-}
+// "Nov 30 – Dec 6", in the app's one date style (the year only when it is not this one).
+const weekRange = (from, to) => `${day(from)} – ${day(to)}`;
 const WK_VERDICT = { held: "mk", partly: "part", overturned: "bad" };
 async function openWeek(end) {
   modal.classList.add("wide");
@@ -46,16 +42,15 @@ async function openWeek(end) {
     ["Done", w.done.map(d => go("todo", "", d))],
     ["Next", w.next.map(n => `${go("exp", n.experiment_id, n.title)}: ${esc(n.step)}`)],
   ];
-  const full = new Set(["Next"]);
   const empty = sections.filter(([, xs]) => !xs.length).map(([t]) => t.toLowerCase());
-  $("#modal-body").innerHTML = `<div class="wk-head"><h2>Week</h2><span class="wk-range">${esc(weekRange(w.from, w.to))}</span>
+  $("#modal-body").innerHTML = `<div class="bn"><div class="wk-head"><h2>Week</h2><span class="wk-range">${esc(weekRange(w.from, w.to))}</span>
       <button class="icon" id="wk-prev" aria-label="Previous week" title="Previous week"><i data-lucide="chevron-left"></i></button><button class="icon" id="wk-next" aria-label="Next week" title="Next week"><i data-lucide="chevron-right"></i></button>
       <button class="ghost sm" id="wk-copy">Copy</button><button class="ghost sm" id="wk-docx">Download .docx</button></div>
     <div class="week">
-      <section class="full" id="wk-cal" hidden><h3>Calendar</h3><div class="wk-cal"></div></section>
-      ${sections.filter(([, xs]) => xs.length).map(([t, xs]) => `<section${full.has(t) ? ` class="full"` : ""}><h3>${t}</h3><ul class="wk">${xs.map(x => `<li>${x}</li>`).join("")}</ul></section>`).join("")}
+      <section id="wk-cal" hidden><h3>Calendar</h3><ul class="wk"></ul></section>
+      ${sections.filter(([, xs]) => xs.length).map(([t, xs]) => `<section><h3>${t}</h3><ul class="wk">${xs.map(x => `<li>${x}</li>`).join("")}</ul></section>`).join("")}
     </div>
-    <p class="tiny muted wk-foot">${empty.length ? `Nothing this week: ${esc(empty.join(", "))}.` : ""} <span id="wk-msg"></span></p>`;
+    <p class="tiny muted wk-foot">${empty.length ? `Nothing this week: ${esc(empty.join(", "))}.` : ""} <span id="wk-msg"></span></p></div>`;
   window.BenchShell?.paintIcons($("#modal-body"));
   if (!modal.open) modal.showModal();
   const shift = (n) => { const d = wkDate(w.from); d.setDate(d.getDate() + n); return wkYmd(d); };
@@ -85,8 +80,10 @@ async function openWeek(end) {
   const got = [first, ...await Promise.all(days.slice(1).map(d => first === null ? null : dayOf(d)))];
   const box = $("#wk-cal");
   if (!box || !box.isConnected || got.every(x => x === null) || !got.some(x => x && x.length)) return;
-  const time = (e) => e.allDay ? "All day" : new Date(e.start).toTimeString().slice(0, 5);
-  box.querySelector(".wk-cal").innerHTML = days.map((d, i) => { const dd = wkDate(d); return `<div class="wk-day"><b>${WK_DAY[dd.getDay()]} ${dd.getDate()}</b>${(got[i] || []).map(e => e.link ? `<a href="${esc(e.link)}" target="_blank" rel="noopener">${esc(time(e))} ${esc(e.title)}</a>` : `<span>${esc(time(e))} ${esc(e.title)}</span>`).join("")}</div>`; }).join("");
+  // One line per event, in day order: "Mon, Dec 1, 9:00 AM  Lab meeting".
+  const when = (d, e) => `${WK_DAY[wkDate(d).getDay()]}, ${day(d)}, ${e.allDay ? "All day" : time(e.start)}`;
+  box.querySelector(".wk").innerHTML = days.flatMap((d, i) => (got[i] || []).map(e => `<li><span class="muted">${esc(when(d, e))}</span> ${e.link
+    ? `<a href="${esc(e.link)}" target="_blank" rel="noopener">${esc(e.title)}</a>` : esc(e.title)}</li>`)).join("");
   box.hidden = false;
 }
 // The week as plain lines per section, shared by Copy and Download .docx.

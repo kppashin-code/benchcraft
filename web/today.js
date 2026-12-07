@@ -1,12 +1,12 @@
 // The Today page: maker and manager time, and everything in the notebook that needs you.
 import * as B from "./lib/backend.js";
+import { day, time, longDay } from "./lib/dates.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const $ = (s, root = document) => root.querySelector(s);
+// A plan's "09:00" in the app's one time style, "9:00 AM".
+const clock = (hm) => time(`2000-01-01T${hm}`) || hm;
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const hm = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const day = (iso) => { const d = String(iso || "").slice(0, 10).split("-"); return d.length === 3 ? `${+d[2]} ${MONTHS[+d[1] - 1]}` : String(iso || ""); };
 
 // Lab features turned off in Settings stay off Today (see BenchShell.feature).
 const on = (f) => window.BenchShell?.feature ? window.BenchShell.feature(f) : true;
@@ -51,19 +51,19 @@ function parseIcs(text) {
 }
 
 function eventsToday() {
-  const day = new Date().toDateString();
+  const today = new Date().toDateString();
   if (CALEV) return CALEV.filter((e) => !e.allDay);
-  return EVENTS.filter((e) => new Date(e.start).toDateString() === day && !e.allDay).sort((a, b) => (a.start < b.start ? -1 : 1));
+  return EVENTS.filter((e) => new Date(e.start).toDateString() === today && !e.allDay).sort((a, b) => (a.start < b.start ? -1 : 1));
 }
 
 // Today's blocks and calendar events, then this week's bookings: one time-ordered list.
 function schedule() {
   const now = new Date(), today = now.toDateString();
-  const wd = (d) => d.toLocaleDateString(undefined, { weekday: "short" });
+  const wd = (d) => d.toLocaleDateString("en-US", { weekday: "short" });
   const rows = [
-    ...T.blocks.map((b) => ({ at: `${today} ${b.start}`, when: `Today ${b.start}`, what: b.label || (b.type === "maker" ? "Bench time" : "Meetings") })),
-    ...eventsToday().map((e) => ({ at: e.start, when: `Today ${hm(e.start)}`, what: e.title || "Busy" })),
-    ...(on("bookings") ? T.bookings : []).map((b) => { const s = new Date(b.start); return { at: b.start, when: `${s.toDateString() === today ? "Today" : wd(s)} ${hm(b.start)}`, what: `${b.resource}, until ${hm(b.end)}` }; }),
+    ...T.blocks.map((b) => ({ at: `${today} ${b.start}`, when: `Today ${clock(b.start)}`, what: b.label || (b.type === "maker" ? "Bench time" : "Meetings") })),
+    ...eventsToday().map((e) => ({ at: e.start, when: `Today ${time(e.start)}`, what: e.title || "Busy" })),
+    ...(on("bookings") ? T.bookings : []).map((b) => { const s = new Date(b.start); return { at: b.start, when: `${s.toDateString() === today ? "Today" : wd(s)} ${time(b.start)}`, what: `${b.resource}, until ${time(b.end)}` }; }),
   ].sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
   return `<section class="td-side">${sh("Schedule", "calendar")}
     ${rows.length ? rows.map((r) => `<div class="td-sched"><span class="muted">${esc(r.when)}</span>${esc(r.what)}</div>`).join("") : `<p class="small muted">Nothing booked</p>`}
@@ -72,7 +72,7 @@ function schedule() {
       ${calendarsEditor()}
       <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:10px">
       ${CALSTATE === "on" ? `<span class="tiny muted">Showing ${SOURCES.filter((x) => x.on && x.name).map((x) => esc(x.name)).join(", ") || "your calendars"}.</span>
-        ${T.blocks.filter((b) => b.type === "maker").map((b) => `<button class="ghost sm" data-protect="${b.id}">Hold ${esc(b.start)}–${esc(b.end)} on my calendar</button>`).join("")}
+        ${T.blocks.filter((b) => b.type === "maker").map((b) => `<button class="ghost sm" data-protect="${b.id}">Hold ${esc(clock(b.start))}–${esc(clock(b.end))} on my calendar</button>`).join("")}
         <span class="tiny muted" id="protect-msg"></span>`
       : `<label class="ghost sm ics-btn">Add a .ics file<input type="file" id="ics" accept=".ics,text/calendar" hidden></label>
         ${EVENTS.length ? `<span class="tiny muted">${EVENTS.length} events loaded on this device.</span>` : ""}
@@ -105,7 +105,7 @@ function calendarsEditor() {
 function planEditor() {
   const plans = T.allPlans || [];
   return `<div class="plan-list">${plans.length ? plans.map((p) => `<div class="plan-row">
-      <span>${DAYS[p.weekday]}</span><span class="conf">${esc(p.start)}–${esc(p.end)}</span>
+      <span>${DAYS[p.weekday]}</span><span class="conf">${esc(clock(p.start))}–${esc(clock(p.end))}</span>
       <span class="pill ${p.type === "maker" ? "mk" : ""}">${p.type}</span><span class="small">${esc(p.label || "")}</span>
       <button class="link" data-delplan="${p.id}">remove</button></div>`).join("") : ""}</div>
     <div class="row plan-add">
@@ -129,7 +129,7 @@ function purposeLine() {
       ? `<span class="td-purpose-text">${esc(p.text)}</span><span class="td-purpose-act">Revise</span>`
       : `<span class="td-purpose-add">${ico("compass")}Say what this work is for</span>`}</summary>
     <div class="td-purpose-edit">
-      ${p ? `<p class="tiny muted">Written ${esc(p.created_at.slice(0, 10))}.</p>` : ""}
+      ${p ? `<p class="tiny muted">Written ${esc(day(p.created_at))}.</p>` : ""}
       <textarea id="pp-text" rows="2">${esc(p ? p.text : "")}</textarea>
       ${p ? `<input id="pp-why" placeholder="What changed" aria-label="What changed" style="margin-top:6px">` : ""}
       <button class="sm" id="pp-save" style="margin-top:8px" hidden>Save</button>
@@ -138,8 +138,7 @@ function purposeLine() {
 }
 
 // Everything in the notebook that is waiting on you, most pressing kind first.
-// kind sets the colour (DESIGN.md: colour is meaning): outcome = your call, owed = a debt,
-// low/out = stock, next = ready to start, due and admin = neutral.
+// Each row has a plain grey icon for its kind; the order says what matters, not colour.
 function focusItems() {
   const t = T, out = [];
   for (const w of t.waiting) out.push({ kind: "outcome", icon: "flag", title: w.title, exp: w.experiment_id, what: "Record the outcome", meta: day(w.since) });
@@ -165,7 +164,7 @@ function focusItems() {
 
 function focusRow(f) {
   const target = f.exp ? `data-exp="${f.exp}"` : f.tool ? `data-tool="${f.tool}"` : "";
-  return `<li><button class="fi k-${f.kind}" ${target}>
+  return `<li><button class="fi" ${target}>
     <span class="fi-ic">${ico(f.icon)}</span>
     <span class="fi-body"><span class="fi-t">${esc(f.title)}</span><span class="fi-what">${esc(f.what)}</span></span>
     <span class="fi-meta">${esc(f.meta || "")}</span>
@@ -176,7 +175,7 @@ function focusRow(f) {
 function focusBlock() {
   const items = focusItems();
   if (!items.length) return `<section class="td-focus td-focus-empty">
-    <span class="fi-ic k-ok">${ico("check")}</span>
+    <span class="fi-ic">${ico("check")}</span>
     <div><div class="td-empty-t">Nothing is waiting on you</div></div>
   </section>`;
   const SHOW = items.length <= 6 ? 6 : 5;
@@ -197,11 +196,9 @@ function inProgress() {
 }
 
 function draw() {
-  const date = new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   ROOT.innerHTML = `<div class="td-wrap today">
     <header class="td-top">
-      <div class="td-date">${esc(date)}</div>
-      <h2 class="td-h">Today</h2>
+      <h2 class="td-h">${esc(longDay())}</h2>
       ${purposeLine()}
     </header>
     ${focusBlock()}

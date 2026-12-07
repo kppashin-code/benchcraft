@@ -35,7 +35,7 @@ test("outcome line", () => {
 });
 
 test("claim tags name whose result it is, and stay short", () => {
-  assert.equal(claimTag({ basis: "own" }), "Ours");
+  assert.equal(claimTag({ basis: "own" }), "Own result");
   assert.equal(claimTag({ basis: "relied", relied_on: "  Literature " }), "Literature");
   assert.equal(claimTag({ basis: "relied", relied_on: "" }), "Relied on");
   assert.equal(claimTag({ basis: "relied", relied_on: "Tomas K., from his 2024 thesis" }), "Tomas K., from his 2024 thesis");

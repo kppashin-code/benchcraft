@@ -4,11 +4,10 @@
 import * as B from "./lib/backend.js";
 import { decisionMap } from "./lib/cycle.js";
 import { evidenceOf, claimBody, wireClaims } from "./claims.js";
+import { day } from "./lib/dates.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const $ = (s, root = document) => root.querySelector(s);
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const day = (iso) => { const d = String(iso || "").slice(0, 10).split("-"); return d.length === 3 ? `${+d[2]} ${MONTHS[+d[1] - 1]}` : ""; };
 const OUTCOME = { held: "Held", partly: "Partly held", overturned: "Overturned" };
 const BASIS = { own: "checked myself", relied: "relied on", agent: "first suggested by AI" };
 const KIND = { note: "Note", dataset: "Dataset", figure: "Figure", reading: "Reading", advice: "Advice", paper: "Paper" };
@@ -43,7 +42,7 @@ export const outcomeOf = (r) => r.verdict ? OUTCOME[r.verdict] : r.read ? "No ou
 export function claimTag(c) {
   if (c.basis === "relied") return String(c.relied_on || "").trim() || "Relied on";
   if (c.basis === "agent") return "AI";
-  return "Ours";
+  return "Own result";
 }
 
 export function badgeOf(c) {
@@ -127,7 +126,7 @@ function drawTree() {
         const here = r.id === map.here;
         return `<li class="dc-run${r.verdict === "overturned" ? " over" : ""}${here ? " here" : ""}" data-run="${r.id}" data-depth="${depth}">
           <button class="dc-open" data-node="${r.id}">
-            <span class="dc-title">${esc(r.title)}</span><span class="dc-date">${here ? "Now" : esc(day(r.date))}</span>
+            <span class="dc-title">${esc(r.title)}</span><span class="dc-date">${esc(day(r.date))}</span>
             <span class="dc-out">${esc(outcomeOf(r))}</span>
           </button>
           ${r.claims.length ? `<ul class="dc-cl">${liveClaims(r).map((c) => `<li><span class="chip mini">${esc(claimTag(c))}</span><span>${esc(c.text)}</span></li>`).join("")}</ul>` : ""}
@@ -157,8 +156,9 @@ function wires() {
   const items = [...list.children];
   const maxDepth = Math.max(0, ...items.map((li) => +li.dataset.depth));
   const narrow = tree.clientWidth < 560;
-  const step = maxDepth ? Math.max(6, Math.min(20, Math.floor(Math.min(150, tree.clientWidth * (narrow ? 0.16 : 0.25)) / maxDepth))) : 20;
-  const gutter = 16 + maxDepth * step + (narrow ? 14 : 28);
+  // Narrow: 14px a level at most, and the title close after the deepest branch.
+  const step = maxDepth ? Math.max(6, Math.min(14, Math.floor(Math.min(120, tree.clientWidth * (narrow ? 0.16 : 0.2)) / maxDepth))) : 14;
+  const gutter = 16 + maxDepth * step + (narrow ? 12 : 16);
   tree.style.setProperty("--dc-gutter", `${gutter}px`);
   const at = new Map(items.map((li) => {
     const t = $(".dc-title", li);
@@ -176,7 +176,7 @@ function wires() {
   }
   for (const [id, c] of at) {
     const d = S.driver.get(id);
-    out.push(`<path class="dc-leader" d="M${c.x + 9} ${c.y} H${gutter - 10}"/>`);
+    if (gutter - 6 > c.x + 9) out.push(`<path class="dc-leader" d="M${c.x + 9} ${c.y} H${gutter - 6}"/>`);
     if (c.li.classList.contains("here")) out.push(`<circle class="dc-ring dc-${d}" cx="${c.x}" cy="${c.y}" r="8"/>`);
     out.push(`<circle class="dc-node dc-${d}" cx="${c.x}" cy="${c.y}" r="5"/>`);
   }
@@ -242,7 +242,7 @@ function drawNode() {
     <nav class="dc-crumb"><button class="link" id="dc-back">Decisions</button><span aria-hidden="true">/</span><span>${esc(r.title)}</span></nav>
     <div class="bn-head dc-node-head">
       <div><h2>${S.hasDriver ? dot(r.id) : ""}${esc(r.title)}</h2>
-        <div class="dc-meta">${esc([outcomeOf(r), r.id === S.map.here ? "Now" : day(r.date), who].filter(Boolean).join(" · "))}</div></div>
+        <div class="dc-meta">${esc([outcomeOf(r), day(r.date), who].filter(Boolean).join(" · "))}</div></div>
       ${S.own != null ? "" : `<button class="ghost sm" id="dc-entry">Open entry</button>`}
     </div>
     <div class="dc-tiles">${tile("From", from ? [from] : [])}${tile("Next", next)}</div>

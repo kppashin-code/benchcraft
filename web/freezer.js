@@ -1,19 +1,15 @@
 // The freezer map and cell lines, opened from the bookmarks bar.
 import * as B from "./lib/backend.js";
+import { day } from "./lib/dates.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const $ = (s, root = document) => root.querySelector(s);
 const pos = (r, c) => `${String.fromCharCode(65 + r)}${c + 1}`;
 const TYPES = ["-80", "-20", "LN2", "4 °C", "room temp"];
 const EVENTS = ["passaged", "thawed", "frozen", "split", "tested", "discarded", "note"];
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const cap = (x) => { x = String(x ?? ""); return x ? x[0].toUpperCase() + x.slice(1) : ""; };
-// "2026-11-11" -> "Nov 11", with the year only when it is not this one.
-const shortDate = (iso) => {
-  const [y, m, d] = String(iso || "").slice(0, 10).split("-").map(Number);
-  if (!y || !m || !d) return String(iso || "");
-  return `${MON[m - 1]} ${d}${y !== new Date().getFullYear() ? ` ${y}` : ""}`;
-};
+// Today as a date box wants it ("2026-12-06"), in local time, not UTC.
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 // A vial's label in two short lines that fit its circle; the full name is in the cell's title.
 export function shortLabel(label) {
   const fit = (x, n) => (x.length > n ? `${x.slice(0, n - 1)}…` : x);
@@ -52,9 +48,9 @@ function draw() {
     <div class="bn-head"><h2>${TAB === "freezer" ? "Freezer" : "Cell lines"}</h2>
       ${TAB === "freezer" && !BOX ? `<button class="sm" id="fz-newstore">Add storage</button>` : ""}
       ${TAB === "lines" ? `<button class="sm" id="ln-new">Add line</button>` : ""}</div>
-    <div class="chips lab-tabs">
-      <span class="chip fz-tab ${TAB === "freezer" ? "on" : ""}" data-ftab="freezer">Freezer</span>
-      <span class="chip fz-tab ${TAB === "lines" ? "on" : ""}" data-ftab="lines">Cell lines</span>
+    <div class="set-tabs" role="tablist">
+      <button role="tab" aria-selected="${TAB === "freezer"}" class="${TAB === "freezer" ? "on" : ""}" data-ftab="freezer">Freezer</button>
+      <button role="tab" aria-selected="${TAB === "lines"}" class="${TAB === "lines" ? "on" : ""}" data-ftab="lines">Cell lines</button>
     </div>
     ${TAB === "freezer" ? freezerView() : linesView()}
     <div class="err" id="fz-err"></div>`;
@@ -91,7 +87,7 @@ function freezerView() {
         <div class="fz-unit-head"><strong>${esc(s.name)}</strong>
           <span class="tiny muted">${esc([s.location, s.boxes.length ? "" : "empty"].filter(Boolean).join(" · "))}</span>
           <span style="flex:1"></span>
-          ${s.boxes.length ? "" : `<button class="link" data-delstore="${s.id}">Remove</button>`}
+          ${s.boxes.length ? "" : `<button class="link fz-rm" data-delstore="${s.id}">Remove</button>`}
           <button class="link" data-newbox="${s.id}">Add box</button></div>
         ${FORM === s.id ? `<div class="fz-form">
           <input placeholder="Box name" id="fz-blabel">
@@ -166,7 +162,7 @@ function pickPanel() {
     <label>What is in it</label><input id="fz-contents">
     <div class="ctx-row fz-three">
       <div><label>Passage</label><input id="fz-passage"></div>
-      <div><label>Frozen on</label><input id="fz-date" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
+      <div><label>Frozen on</label><input id="fz-date" type="date" value="${today()}"></div>
       <div><label>By</label><input id="fz-by"></div>
     </div>
     <label>Notes</label><textarea id="fz-notes" rows="2"></textarea>
@@ -185,7 +181,7 @@ function linesView() {
     <div class="ln" style="margin-left:${depth * 18}px">
       <button class="ln-head" data-line="${l.id}" aria-expanded="${OPEN_LINE === l.id}">
         <strong>${esc(l.name)}</strong>
-        <span class="tiny muted">${esc([cap(l.species), l.myco_tested ? `Mycoplasma tested ${shortDate(l.myco_tested)}` : ""].filter(Boolean).join(" · "))}</span>
+        <span class="tiny muted">${esc([cap(l.species), l.myco_tested ? `Mycoplasma tested ${day(l.myco_tested)}` : ""].filter(Boolean).join(" · "))}</span>
         <span style="flex:1"></span>
         ${l.min_vials != null && l.vials_left < l.min_vials ? `<span class="bn-flag">Low</span>` : ""}
         <span class="fz-card-n">${l.vials_left} vial${l.vials_left === 1 ? "" : "s"}</span>
@@ -219,13 +215,13 @@ function lineDetail(l) {
     <div class="ln-log">
       <select id="ev-type">${EVENTS.map((e) => `<option>${e}</option>`).join("")}</select>
       <input id="ev-passage" placeholder="P">
-      <input id="ev-date" type="date" value="${new Date().toISOString().slice(0, 10)}">
+      <input id="ev-date" type="date" value="${today()}">
       <input id="ev-note" placeholder="Note">
       <button class="ghost" id="ev-add" data-evline="${l.id}">Log${EXP ? " here" : ""}</button>
     </div>
     ${EXP ? `<div class="tiny muted" style="margin:-4px 0 8px">Logged against <strong>${esc(EXP.title)}</strong>.</div>` : ""}
     <div class="ln-events">${l.events.length ? l.events.map((e) => `<div class="ln-ev">
-      <span class="ln-date">${esc(e.date || e.created_at.slice(0, 10))}</span>
+      <span class="ln-date">${esc(day(e.date || e.created_at))}</span>
       <span class="pill">${esc(e.type)}</span>${e.passage ? ` <span class="conf">P${esc(e.passage)}</span>` : ""}
       ${e.experiment_title ? ` <span class="tiny muted">${esc(e.experiment_title)}</span>` : ""}
       ${e.note ? ` <span class="small">${esc(e.note)}</span>` : ""}
