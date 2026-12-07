@@ -20,7 +20,7 @@ const tabOn = (k) => !TAB_FEATURE[k] || feature(TAB_FEATURE[k]);
 // Each tab is a list of records plus a form, described once here.
 const TABS = {
   trainings: { label: "Training", plural: "trainings", fields: [
-    ["name", "What", "text", "Room induction, hood sign-off, microscope training"],
+    ["name", "What", "text"],
     ["type", "Kind", ["induction", "training", "sign-off", "access"]],
     ["room", "Room or instrument", "text"],
     ["status", "Status", ["to do", "booked", "done"]],
@@ -30,38 +30,38 @@ const TABS = {
     cells: (r) => ({ t: r.name, s: join(cap(r.type), r.room, r.signed_by && `Signed off by ${r.signed_by}`), state: cap(r.status || "to do"), warn: waiting(r.status || "to do"),
       end: r.expires ? `Renew by ${day(r.expires)}` : day(r.date) }) },
   bookings: { label: "Bookings", plural: "bookings", fields: [
-    ["resource", "What", "text", "Stem-cell hood 2, meeting room, confocal"],
+    ["resource", "What", "text"],
     ["start", "From", "datetime-local"], ["end", "To", "datetime-local"],
-    ["buffer_min", "Held after (min)", "number", "UV cycle or cleaning"],
+    ["buffer_min", "Held after (min)", "number"],
     ["purpose", "For", "text"]],
     add: "Add booking",
     // The date sits with the times, so it stays when the last column folds away on a phone.
     cells: (r) => ({ t: r.resource, s: join(r.purpose, Number(r.buffer_min) ? `Held ${r.buffer_min} min after` : ""),
       state: `${day(r.start)}, ${time(r.start)}–${time(r.end)}` }) },
   rotas: { label: "Rota", plural: "rotas", fields: [
-    ["task", "Duty", "text", "Hood cleaning, weekend feeding, waste"], ["who", "Who", "text"], ["due", "When", "date"],
+    ["task", "Duty", "text"], ["who", "Who", "text"], ["due", "When", "date"],
     ["repeat", "Repeats", ["", "weekly", "fortnightly", "monthly"]]],
     add: "Add duty",
     cells: (r) => ({ t: r.task, s: join(r.who, cap(r.repeat)), state: day(r.due), warn: !r.done && r.due && r.due < today(),
       end: `<label class="lab-ctl"><input type="checkbox" data-done="${r.id}" ${r.done ? "checked" : ""}> Done</label>`, raw: true }) },
   checklists: { label: "Checks", plural: "checklists", fields: [
-    ["name", "Checklist", "text", "Before entering the cell lab"], ["when", "When", "text", "every entry, start of day"],
+    ["name", "Checklist", "text"], ["when", "When", "text"],
     ["items", "Items, one per line", "lines"]],
     add: "Add checklist",
     cells: (r) => ({ t: r.name, s: r.when, state: `${(r.items || []).length} items`,
       end: `<button class="link lab-ctl" data-openck="${r.id}">${OPEN_CK === r.id ? "Close" : "Check off"}</button>`, raw: true }) },
   approvals: { label: "Approvals", plural: "approvals", fields: [
-    ["what", "What needs approving", "text", "New cell line, out-of-hours access"], ["approver", "Who approves", "text"],
+    ["what", "What needs approving", "text"], ["approver", "Who approves", "text"],
     ["requested_on", "Asked on", "date"], ["status", "Status", ["pending", "approved", "declined"]], ["notes", "Notes", "text"]],
     add: "Add approval",
     cells: (r) => ({ t: r.what, s: r.approver, state: cap(r.status || "pending"), warn: waiting(r.status || "pending"), end: day(r.requested_on) }) },
   contacts: { label: "Contacts", plural: "contacts", fields: [
-    ["role", "Role", "text", "lab manager, supervisor, safety officer"], ["name", "Name", "text"], ["email", "Email", "email"]],
+    ["role", "Role", "text"], ["name", "Name", "text"], ["email", "Email", "email"]],
     add: "Add contact",
     cells: (r) => ({ t: r.name || cap(r.role), s: r.name ? cap(r.role) : r.email }) },
   protocols: { label: "Protocols", plural: "templates_mine", fields: [
-    ["name", "Name", "text", "Matrigel coating, thaw and plate"], ["who", "When to use it", "text"],
-    ["protocol", "Steps, one per line", "lines"], ["caution", "Caution shown with it", "text", "Pointer only, follow the lab's current SOP"]],
+    ["name", "Name", "text"], ["who", "When to use it", "text"],
+    ["protocol", "Steps, one per line", "lines"], ["caution", "Caution shown with it", "text"]],
     add: "Add protocol" },
 };
 const ORDER = ["trainings", "bookings", "rotas", "checklists", "approvals", "contacts", "labels", "protocols"];
@@ -103,8 +103,8 @@ function labels() {
       <div><label>Date</label><input id="lb-date" type="date" value="${today()}"></div>
       <div><label>Cell line</label><input id="lb-line" value="${esc(line || "")}"></div>
       <div><label>Passage</label><input id="lb-p" value="${esc(passage || "")}"></div>
-      <div><label>Coating or medium</label><input id="lb-coat" placeholder="e.g. Matrigel, hESC grade"></div>
-      <div class="lab-wide"><label>For waste: contents and hazards</label><input id="lb-waste" placeholder="e.g. 70% ethanol, flammable"></div>
+      <div><label>Coating or medium</label><input id="lb-coat"></div>
+      <div class="lab-wide"><label>For waste: contents and hazards</label><input id="lb-waste"></div>
     </div>
     <pre class="label-out" id="lb-out"></pre>
     <div class="row"><button class="ghost sm" id="lb-copy">Copy</button><span class="tiny muted" id="lb-msg"></span></div>`;

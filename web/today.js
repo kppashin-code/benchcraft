@@ -94,8 +94,8 @@ function calendarsEditor() {
     ${links.map((l) => `<div class="row small" style="margin:3px 0">${esc(l.name)}${l.error ? ` <span class="tiny" style="color:var(--amber)">could not be read: ${esc(l.error)}</span>` : ""}<button class="link" data-rmlink="${esc(l.name)}">remove</button></div>`).join("")}
     ${linkErr ? `<p class="tiny muted">Calendar links need the Benchcraft helper on your Mac.</p>` : `
       <div class="row cal-add">
-        <input id="cl-name" placeholder="name, e.g. Oxford">
-        <input id="cl-url" placeholder="https://… or webcal://… .ics link">
+        <input id="cl-name" placeholder="Name">
+        <input id="cl-url" placeholder="Calendar link">
         <button class="ghost" id="cl-add">Add</button>
       </div>`}
     <div class="err tiny" id="cl-err"></div>
@@ -112,7 +112,7 @@ function planEditor() {
       <select id="pl-day">${DAYS.map((d, i) => `<option value="${i}" ${i === new Date().getDay() ? "selected" : ""}>${d}</option>`).join("")}</select>
       <input id="pl-start" type="time" value="09:00"><input id="pl-end" type="time" value="13:00">
       <select id="pl-type"><option value="maker">maker</option><option value="manager">manager</option></select>
-      <input id="pl-label" placeholder="label, optional">
+      <input id="pl-label" placeholder="Label">
       <button class="ghost" id="pl-add">Add</button>
       <button class="link" id="pl-week">Every weekday</button>
     </div>`;
@@ -131,7 +131,7 @@ function purposeLine() {
     <div class="td-purpose-edit">
       ${p ? `<p class="tiny muted">Written ${esc(p.created_at.slice(0, 10))}.</p>` : ""}
       <textarea id="pp-text" rows="2">${esc(p ? p.text : "")}</textarea>
-      ${p ? `<input id="pp-why" placeholder="What changed your mind, if anything" style="margin-top:6px">` : ""}
+      ${p ? `<input id="pp-why" placeholder="What changed" aria-label="What changed" style="margin-top:6px">` : ""}
       <button class="sm" id="pp-save" style="margin-top:8px" hidden>Save</button>
     </div>
   </details>`;

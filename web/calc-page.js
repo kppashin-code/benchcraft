@@ -219,7 +219,7 @@ function drawForm() {
       <label for="calc-name">Name</label>
       <input id="calc-name" class="calc-wide" type="text" value="${esc(f.name)}" autocomplete="off">
       <label for="calc-formula">Formula</label>
-      <input id="calc-formula" class="calc-wide calc-mono" type="text" value="${esc(f.formula)}" placeholder="wells * volume_per_well * 1.1" autocomplete="off" spellcheck="false">
+      <input id="calc-formula" class="calc-wide calc-mono" type="text" value="${esc(f.formula)}" autocomplete="off" spellcheck="false">
       <label for="calc-unit">Answer unit</label>
       <input id="calc-unit" class="calc-wide" type="text" value="${esc(f.unit)}" placeholder="mL" autocomplete="off">
       <span class="calc-skip"></span><div class="calc-wide calc-fields" id="calc-fields"></div>

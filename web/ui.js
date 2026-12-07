@@ -56,7 +56,7 @@ let UPLOADED = [];
 let LIT = { query: "", results: [], used: "", dropped: [], preprints: false, reviews: false, ran: false };
 let SUGG = { context_keys: [], context_values: {}, terms: [] };
 const readPref = (k) => { try { return localStorage.getItem("bc." + k) === "1"; } catch { return false; } };
-let PREFS = { guided: readPref("guided"), confidence: readPref("confidence") };
+let PREFS = { confidence: readPref("confidence") };
 function setPref(k, v) { PREFS[k] = v; try { localStorage.setItem("bc." + k, v ? "1" : "0"); } catch { /* storage blocked */ } }
 let PEN = { open: false, colour: "#021C45", size: 2.2, erase: false, strokes: [] };
 const INK_COLOURS = ["#021C45", "#1a56b8", "#a23b2c", "#24664f"];
@@ -465,7 +465,7 @@ function entryHead(c) {
 // What the next useful step is, so the overview always offers one thing to do.
 function nextStep(c) {
   if (!benchNotes().length) return ["Write your first bench note", "Add note", "notes"];
-  if (!c) return ["Write down your reading", "Start", "reading"];
+  if (!c) return ["Write your reading", "Start", "reading"];
   const asked = (EXP.early_challenges || []).length + EXP.commitments.reduce((n, x) => n + x.challenges.length, 0);
   if (AI && !asked) return ["Get a second opinion on your reading", "Open", "reading"];
   if (!(EXP.claims || []).length) return ["Turn what you found into a claim", "Add claim", "claims"];
@@ -482,7 +482,7 @@ function renderOverview(c) {
         `<button class="link" data-etab-go="notes">All notes</button>`)}
       ${tile("Next step", `<div class="ov-v">${step}</div>`, `<button class="ghost sm" data-etab-go="${tab}" data-etab-focus="1">${label}</button>`)}
       ${adv ? tile("Latest advice", `<div class="ov-v"><span class="pill">${esc(SOURCE_LABEL[adv.source_type] || adv.source_type)}</span> ${esc(adv.said)}</div>`, `<button class="link" data-etab-go="advice">All advice</button>`) : ""}
-      ${c ? tile("My reading", `<div class="ov-v">${esc((c.interpretation || "").slice(0, 220))}${(c.interpretation || "").length > 220 ? "…" : ""}</div><div class="ov-d">${shortDate(c.locked_at)}</div>`, `<button class="link" data-etab-go="reading">Open</button>`) : ""}
+      ${c ? tile("Reading", `<div class="ov-v">${esc((c.interpretation || "").slice(0, 220))}${(c.interpretation || "").length > 220 ? "…" : ""}</div><div class="ov-d">${shortDate(c.locked_at)}</div>`, `<button class="link" data-etab-go="reading">Open</button>`) : ""}
     </div>`;
 }
 
@@ -569,7 +569,7 @@ function render() {
 function renderCommitment(c) {
   return `<div class="commitcard">
     <div class="hd">
-      <span class="l">My reading</span>
+      <span class="l">Conclusion</span>
       <span class="p">${shortDate(c.locked_at)}</span>
     </div>
     <div style="font-size:15.5px;line-height:1.6">${withHighlights(c.interpretation)}</div>
@@ -579,12 +579,12 @@ function renderCommitment(c) {
     </div>` : ""}
     <dl style="margin:0">
       ${c.aim ? `<dt>Aim</dt><dd>${esc(c.aim)}</dd>` : ""}
-      ${c.expected ? `<dt>Expected</dt><dd>${esc(c.expected)}</dd>` : ""}
-      <dt>Observed</dt><dd>${withHighlights(c.observed)}</dd>
-      ${c.disconfirming ? `<dt>Would change your mind</dt><dd>${esc(c.disconfirming)}</dd>` : ""}
-      ${c.surprise ? `<dt>What surprised me</dt><dd>${esc(c.surprise)}</dd>` : ""}
-      ${c.particular ? `<dt>Particular to this run</dt><dd>${esc(c.particular)}</dd>` : ""}
-      ${c.proposed_next ? `<dt>Next experiment you proposed</dt><dd>${esc(c.proposed_next)}</dd>` : ""}
+      ${c.expected ? `<dt>Hypothesis</dt><dd>${esc(c.expected)}</dd>` : ""}
+      <dt>Results</dt><dd>${withHighlights(c.observed)}</dd>
+      ${c.disconfirming ? `<dt>Would change my mind</dt><dd>${esc(c.disconfirming)}</dd>` : ""}
+      ${c.surprise ? `<dt>Unexpected results</dt><dd>${esc(c.surprise)}</dd>` : ""}
+      ${c.particular ? `<dt>Deviations from protocol</dt><dd>${esc(c.particular)}</dd>` : ""}
+      ${c.proposed_next ? `<dt>Next experiment</dt><dd>${esc(c.proposed_next)}</dd>` : ""}
     </dl>
     <div class="tiny muted" style="margin-top:16px">
       Saved ${c.locked_at.replace("T", " ").slice(0, 16)}.
@@ -620,14 +620,14 @@ function renderAdvice() {
       ${a.their_reason ? `<div class="small muted">Their reason: ${esc(a.their_reason)}</div>` : `<div class="tiny muted">No reason given with it.</div>`}
       <div class="weigh">
         <div class="row" style="gap:6px;flex-wrap:wrap">${opt(a, "moves", "This moves me")}${opt(a, "not", "This does not")}${opt(a, "unsure", "Not sure yet")}</div>
-        <input class="weigh-why" data-advwhy="${a.id}" placeholder="because…" value="${esc(a.my_reason || "")}">
+        <input class="weigh-why" data-advwhy="${a.id}" placeholder="Reason" value="${esc(a.my_reason || "")}">
       </div></div>`).join("")}
     <details ${list.length ? "" : "open"}><summary class="small">Add advice</summary>
       <div class="adv-form">
         <select id="adv-src">${Object.entries(SOURCE_LABEL).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select>
-        <input id="adv-who" placeholder="who or which paper">
-        <textarea id="adv-said" rows="2" placeholder="what they suggested"></textarea>
-        <input id="adv-why" placeholder="the reason they gave, if any">
+        <input id="adv-who" placeholder="Source">
+        <textarea id="adv-said" rows="2" placeholder="Suggestion"></textarea>
+        <input id="adv-why" placeholder="Their reason">
         <button class="ghost sm" id="adv-add">Add</button>
       </div>
       <div class="err tiny" id="adv-err"></div>
@@ -771,7 +771,7 @@ async function pickFigure(box) {
   box.innerHTML = `
     <div class="row" style="flex-wrap:wrap">
       <select id="gh-repo" style="flex:1;min-width:180px">${repos.map(r => `<option value="${esc(r.full_name)}">${esc(r.name)}${r.private ? " (private)" : ""}</option>`).join("")}</select>
-      <input id="gh-filter" placeholder="filter, e.g. figures/ or umap" style="flex:1;min-width:180px">
+      <input id="gh-filter" placeholder="Filter" style="flex:1;min-width:180px">
     </div>
     <div class="err" id="gh-err"></div>
     <div id="gh-list" style="margin-top:12px"></div>`;
@@ -948,47 +948,29 @@ function renderLinkedPapers() {
 
 function renderCommitForm() {
   return `<div class="card">
-    <div class="row" style="justify-content:space-between;align-items:flex-start">
-      <h3 style="margin:0">${EXP.commitments.length ? "A new reading" : "My reading"}</h3>
-      <div class="row" style="gap:14px">
-        <label class="tiny" style="margin:0;font-weight:400;white-space:nowrap">
-          <input type="checkbox" id="opt-guided" ${PREFS.guided ? "checked" : ""}
-            style="width:auto"> Prompts</label>
-        <label class="tiny" style="margin:0;font-weight:400;white-space:nowrap">
-          <input type="checkbox" id="opt-conf" ${PREFS.confidence ? "checked" : ""}
-            style="width:auto"> Confidence</label>
-      </div>
+    <div class="row" style="justify-content:flex-end;align-items:center">
+      <label class="tiny" style="margin:0;font-weight:400;white-space:nowrap">
+        <input type="checkbox" id="opt-conf" ${PREFS.confidence ? "checked" : ""}
+          style="width:auto"> Confidence</label>
     </div>
-
-    ${PREFS.guided ? `
-      <label>What did you expect?</label>
-      <textarea id="f-expected" rows="2"></textarea>
-      <label>What did you actually observe?</label>
-      <textarea id="f-observed" rows="3"></textarea>
-      <label>What do you think happened?</label>
-      <textarea id="f-interpretation" rows="3"></textarea>
-      <label>What result would change your mind?</label>
-      <textarea id="f-disconfirming" rows="2"></textarea>
-      <label>What should the next experiment be?</label>
-      <textarea id="f-next" rows="2"></textarea>`
-    : `
-      <label>Aim</label>
-      <textarea id="f-aim" rows="2" placeholder="what this run was for"></textarea>
-      <label>What happened</label>
-      <textarea id="f-observed" rows="4" placeholder="what you saw"></textarea>
-      <label>Conclusions</label>
-      <textarea id="f-interpretation" rows="4" placeholder="what you make of it"></textarea>`}
-
-    <label>What surprised me</label>
+    <label for="f-expected">Hypothesis</label>
+    <textarea id="f-expected" rows="2"></textarea>
+    <label for="f-observed">Results</label>
+    <textarea id="f-observed" rows="4"></textarea>
+    <label for="f-interpretation">Conclusion</label>
+    <textarea id="f-interpretation" rows="4"></textarea>
+    <label for="f-surprise">Unexpected results</label>
     <textarea id="f-surprise" rows="2"></textarea>
-    <label>What is particular about this run</label>
+    <label for="f-particular">Deviations from protocol</label>
     <textarea id="f-particular" rows="2"></textarea>
+    <label for="f-next">Next experiment</label>
+    <textarea id="f-next" rows="2"></textarea>
 
     ${PREFS.confidence ? `
-      <label>How confident are you? <span id="conflabel" class="conf">60</span>/100</label>
+      <label>Confidence <span id="conflabel" class="conf">60</span>/100</label>
       <input type="range" id="f-confidence" min="0" max="100" value="60" style="padding:0">` : ""}
 
-    <div class="form-acts"><button id="btn-lock">Save this reading</button></div>
+    <div class="form-acts"><button id="btn-lock">Save reading</button></div>
     <div class="err" id="lock-err"></div>
   </div>`;
 }
@@ -999,10 +981,8 @@ function renderReading(c) {
   return `${c ? renderCommitment(c) : ""}
     ${earlier.length ? `<details class="card"><summary class="small">Earlier readings (${earlier.length})</summary>
       ${earlier.map(renderCommitment).join("")}</details>` : ""}
-    <details class="card reading-form" ${c ? "" : "open"}>
-      <summary class="small">${c ? "Write a new reading" : "Write down your reading"}</summary>
-      ${renderCommitForm().replace(/^<div class="card">/, "<div>")}
-    </details>`;
+    ${c ? `<details class="card reading-form"><summary class="small">New reading</summary>
+      ${renderCommitForm().replace(/^<div class="card">/, "<div>")}</details>` : renderCommitForm()}`;
 }
 
 // Second opinions on this entry, newest last, with the button to ask for another.
@@ -1025,7 +1005,7 @@ function weighBox(ch, i) {
   return `<div class="weigh">
     <div class="row" style="gap:6px;flex-wrap:wrap">${opt("moves", "This moves me")}${opt("not", "This does not")}${opt("unsure", "Not sure yet")}
       ${w && w.stance === "moves" ? `<button class="link" data-claimfrom="opinion" data-ch="${ch.id}" data-i="${i}">make it a claim</button>` : ""}</div>
-    <input class="weigh-why" data-why="${ch.id}:${i}" placeholder="because…" value="${esc(w ? w.reason : "")}">
+    <input class="weigh-why" data-why="${ch.id}:${i}" placeholder="Reason" value="${esc(w ? w.reason : "")}">
     ${w && w.stance !== "unsure" && (w.reason || "").trim().split(/\s+/).filter(Boolean).length < 4 ? `<div class="tiny" style="color:var(--amber)">Say why, in a few words.</div>` : ""}
   </div>`;
 }
@@ -1255,7 +1235,7 @@ function renderDataRail() {
       Compare across the project</button>
     <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--rule)">
       <h3>From Google Drive</h3>
-      <div class="row"><input id="dr-q" placeholder="search your Drive"><button class="ghost" id="dr-go">Search</button></div>
+      <div class="row"><input id="dr-q" placeholder="Search Drive"><button class="ghost" id="dr-go">Search</button></div>
       <div class="err tiny" id="dr-err"></div>
       <div id="dr-out" style="margin-top:8px"></div>
     </div>
@@ -1399,8 +1379,8 @@ function renderRefRail() {
       <div style="margin-top:16px">
         <h3>Add your own</h3>
         <div class="rail-form">
-          <input id="g-term" placeholder="term">
-          <textarea id="g-plain" rows="2" placeholder="plain-language definition"></textarea>
+          <input id="g-term" placeholder="Term">
+          <textarea id="g-plain" rows="2" placeholder="Definition"></textarea>
           <button class="ghost" id="g-add">Add</button>
         </div>
       </div>
@@ -2205,7 +2185,7 @@ function renderPapersRail() {
     <div style="margin-top:22px;padding-top:16px;border-top:1px solid var(--rule)">
       <h3>From the field</h3>
       <div class="rail-form">
-        <textarea id="lit-q" rows="2" placeholder="search terms">${esc(LIT.query)}</textarea>
+        <textarea id="lit-q" rows="2" placeholder="Search terms">${esc(LIT.query)}</textarea>
         <label><input type="checkbox" id="lit-pp" ${LIT.preprints ? "checked" : ""}>
           include preprints</label>
         <label><input type="checkbox" id="lit-rev" ${LIT.reviews ? "checked" : ""}>
@@ -2308,7 +2288,7 @@ function drawPaper(p) {
       `<span class="chip mini">${esc(t)}</span>`).join("")}</div>` : ""}
 
     <h3 style="margin-top:20px">My note</h3>
-    <textarea id="p-note" rows="4" placeholder="What did you take from this?">${esc(p.my_note)}</textarea>
+    <textarea id="p-note" rows="4" aria-label="My note">${esc(p.my_note)}</textarea>
     <button class="ghost sm" id="p-save" style="margin-top:6px">Save note</button>
     <span class="tiny muted" id="p-saved" style="margin-left:8px"></span>
 
@@ -2361,8 +2341,6 @@ function wire(c, ch) {
   $("#main").querySelectorAll("[data-openc]").forEach(el =>
     el.onclick = () => openPaper(el.dataset.openc));
 
-  const og = $("#opt-guided");
-  if (og) og.onchange = (e) => { setPref("guided", e.target.checked); render(); };
   const oc = $("#opt-conf");
   if (oc) oc.onchange = (e) => { setPref("confidence", e.target.checked); render(); };
 
@@ -2418,12 +2396,10 @@ function wire(c, ch) {
       lock.disabled = true;
       const val = (id) => { const el = $(id); return el ? el.value.trim() : ""; };
       const out = await api(`/experiments/${EXP.id}/commitments`, "POST", {
-        aim: val("#f-aim"),
         expected: val("#f-expected"),
         observed: val("#f-observed"),
         interpretation: val("#f-interpretation"),
         confidence: $("#f-confidence") ? +$("#f-confidence").value : null,
-        disconfirming: val("#f-disconfirming"),
         proposed_next: val("#f-next"),
         surprise: val("#f-surprise"),
         particular: val("#f-particular"),
@@ -2575,8 +2551,8 @@ function renderNewExperiment(parentId, folderId = null) {
   const rows = () => CTX.map((_, i) => {
     const vals = SUGG.context_values[CTX[i][0]] || [];
     return `<div class="ctx-row">
-      <input placeholder="variable" value="${esc(CTX[i][0])}" data-k="${i}" list="ctx-keys">
-      <input placeholder="value" value="${esc(CTX[i][1])}" data-v="${i}"
+      <input placeholder="Variable" value="${esc(CTX[i][0])}" data-k="${i}" list="ctx-keys">
+      <input placeholder="Value" value="${esc(CTX[i][1])}" data-v="${i}"
         list="${valueListId(i)}" ${vals.length ? `title="you have used: ${esc(vals.slice(0,4).join(", "))}"` : ""}>
       <datalist id="${valueListId(i)}">
         ${vals.map(v => `<option value="${esc(v)}"></option>`).join("")}
@@ -2859,7 +2835,7 @@ function welcome(settings) {
     const s = steps[step];
     const role = s.many ? "checkbox" : "radio";
     const body = s.text
-      ? `<div class="ob-field"><input class="ob-text" id="ob-what" value="${esc(st.what)}" placeholder="CRISPR screen in primary T cells" autocomplete="off" spellcheck="false" aria-labelledby="ob-q"></div>`
+      ? `<div class="ob-field"><input class="ob-text" id="ob-what" value="${esc(st.what)}" autocomplete="off" spellcheck="false" aria-labelledby="ob-q"></div>`
       : `<div class="ob-opts" style="--cols:${s.cols}" role="${s.many ? "group" : "radiogroup"}" aria-labelledby="ob-q">${s.opts.map(([v, l], i) =>
           `<button type="button" class="ob-opt${chosen(s, v) ? " on" : ""}" role="${role}" aria-checked="${chosen(s, v)}" data-i="${i}">${esc(l)}</button>`).join("")}</div>`;
     dlg.innerHTML = `<div class="ob" tabindex="-1">

@@ -767,7 +767,7 @@ def lock_commitment(experiment_id: int, body: CommitmentIn):
         if not getattr(body, field).strip():
             raise HTTPException(
                 422,
-                "You need what you saw and what you make of it. Everything else is optional.",
+                "Fill in Results and Conclusion.",
             )
     cid = db.insert(
         """INSERT INTO commitments

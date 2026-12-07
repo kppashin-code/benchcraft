@@ -42,8 +42,8 @@ function challengeBlock(c, x) {
     ${a ? `<div class="cl-ans"><span class="pill">${esc(OUT[a.outcome])}</span> ${esc(a.text)}${a.new_text ? `<div class="tiny muted">now reads: ${esc(a.new_text)}</div>` : ""}</div>`
       : c.status === "withdrawn" ? "" : `<div class="cl-answer" data-ansfor="${x.id}">
         <div class="row" style="gap:6px;flex-wrap:wrap">${Object.entries(OUT).map(([k, l]) => `<button class="wt" data-out="${k}">${l}</button>`).join("")}</div>
-        <textarea rows="2" class="cl-reason" placeholder="your answer: what it rests on, or what changed"></textarea>
-        <textarea rows="2" class="cl-new" placeholder="the revised claim" hidden>${esc(c.text)}</textarea>
+        <textarea rows="2" class="cl-reason" placeholder="Answer" aria-label="Answer"></textarea>
+        <textarea rows="2" class="cl-new" placeholder="Revised claim" aria-label="Revised claim" hidden>${esc(c.text)}</textarea>
         <button class="ghost sm cl-send">Answer</button></div>`}
   </div>`;
 }
@@ -85,8 +85,8 @@ export function claimBody(c, { ai, evidence, contacts, questions, open = false }
       <textarea rows="2" class="cl-acct-in">${esc(c.my_account || "")}</textarea>
       <div class="ctx-row cl-3">
         <select class="cl-basis">${Object.entries(BASIS).map(([k, l]) => `<option value="${k}" ${c.basis === k ? "selected" : ""}>${l}</option>`).join("")}</select>
-        <input class="cl-relied" placeholder="whose result or which paper" value="${esc(c.relied_on || "")}">
-        <input class="cl-trust" placeholder="why you trust it" value="${esc(c.why_trust || "")}">
+        <input class="cl-relied" placeholder="Source" value="${esc(c.relied_on || "")}">
+        <input class="cl-trust" placeholder="Why you trust it" value="${esc(c.why_trust || "")}">
       </div>
       ${(questions || []).length ? `<select class="cl-q"><option value="">answers which question?</option>${questions.map((x) => `<option value="${x.id}" ${x.id === c.question_id ? "selected" : ""}>${esc(x.text)}</option>`).join("")}</select>` : ""}
       <div class="row cl-acts">
@@ -110,7 +110,7 @@ export function renderClaimsCard(exp, ctx) {
     <h3>Claims</h3>
     ${list.map((c) => claimRow(c, ctx)).join("")}
     <details class="cl-more"><summary class="small">Add claim</summary>
-      <textarea id="cl-new" rows="2" placeholder="one sentence you would defend if asked"></textarea>
+      <textarea id="cl-new" rows="2" placeholder="Claim" aria-label="Claim"></textarea>
       <div class="row cl-acts"><button class="ghost sm" id="cl-add">Add</button></div>
       <div class="err tiny" id="cl-add-err"></div>
     </details>
@@ -147,16 +147,16 @@ export function wireClaims(root, { pid, experimentId, ask, contacts, done }) {
     };
     btn(".cl-chal", () => form(`<div class="ctx-row cl-2">
         <select class="f-by"><option value="me">me, arguing the other side</option><option value="colleague">a colleague</option><option value="reviewer">a reviewer</option></select>
-        <input class="f-name" placeholder="who"></div>
-        <textarea class="f-text" rows="2" placeholder="the challenge, as they put it"></textarea>`,
+        <input class="f-name" placeholder="Who"></div>
+        <textarea class="f-text" rows="2" placeholder="Challenge"></textarea>`,
       (f) => B.api(`/claims/${id}/challenges`, "POST", { by_type: $(".f-by", f).value, by_name: $(".f-name", f).value, text: $(".f-text", f).value })));
-    btn(".cl-revise", () => form(`<textarea class="f-text" rows="2">${esc($(".cl-text", row).textContent)}</textarea><input class="f-why" placeholder="what changed">`,
+    btn(".cl-revise", () => form(`<textarea class="f-text" rows="2">${esc($(".cl-text", row).textContent)}</textarea><input class="f-why" placeholder="What changed">`,
       (f) => B.api(`/claims/${id}/revise`, "POST", { text: $(".f-text", f).value, reason: $(".f-why", f).value })));
-    btn(".cl-withdraw", () => form(`<input class="f-why" placeholder="why you no longer stand behind it">`,
+    btn(".cl-withdraw", () => form(`<input class="f-why" placeholder="Reason">`,
       (f) => B.api(`/claims/${id}/withdraw`, "POST", { reason: $(".f-why", f).value })));
     btn(".cl-restate", async () => { const r = await ask("What changed, that you stand by it again?"); if (r) run(() => B.api(`/claims/${id}/restate`, "POST", { reason: r })); });
     btn(".cl-ask", () => form(`<select class="f-who"><option value="">pick a contact</option>${(contacts || []).filter((c) => c.email).map((c) => `<option value="${c.id}">${esc(c.name || c.role)} (${esc(c.email)})</option>`).join("")}</select>
-        <input class="f-email" placeholder="or an email address">`,
+        <input class="f-email" placeholder="Email">`,
       async (f) => {
         const out = await B.api(`/claims/${id}/ask`, "POST", { contact_id: $(".f-who", f).value || null, email: $(".f-email", f).value });
         if (out.url) window.open(out.url, "_blank", "noopener");
