@@ -1606,7 +1606,7 @@ function renderVoicePage() {
       ${live ? `<div class="v-lvl" id="v-lvl" aria-hidden="true">${"<i></i>".repeat(LEVELS)}</div>` : ""}
     </div>
     <div class="err" id="v-err">${esc(MIC_ERR)}</div>
-    <form class="v-type" id="v-type"><input id="v-ask" aria-label="Request" placeholder="Log 50 µL of trypsin against today's passage" autocomplete="off">
+    <form class="v-type" id="v-type"><input id="v-ask" aria-label="Request" placeholder="Type a request" autocomplete="off">
       <button class="ghost icon" aria-label="Send"><i data-lucide="arrow-up"></i></button></form>
     <div class="va-list">${VLOG.map(voiceRequest).join("")}</div>
   </div>`;

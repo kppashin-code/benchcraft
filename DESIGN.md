@@ -197,7 +197,7 @@ buttons. Do not decorate headings with them.
   sqrt, ln, log, exp, abs and pi, and are read by a parser, never run as code. Below 640px it is
   one column.
 - **Capture.** Recording starts from anywhere (the top-bar mic, `R`, ⌘⇧R); the Capture page also
-  has a one-line box for typed requests. It lists what was said or typed and what it did, each with
+  has a one-line box for typed requests, with the plain hint "Type a request" (no example). It lists what was said or typed and what it did, each with
   Undo where the change can be undone. It can add, edit, move and delete to-dos, start, open and
   file entries, set an entry's question, make folders, run any palette command, and add or change
   records in Bench, Freezer, Cell lines and Lab. Every change waits in the Save these? dialog
