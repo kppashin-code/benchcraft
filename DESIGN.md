@@ -37,7 +37,9 @@ something.
    left to defaults. Loading uses a small inline spinner next to the thing that is waiting.
 7. **Labels, not instructions.** The people using this are researchers. Name a control and
    stop: no helper lines that explain what a button does or reassure about it. A screen's one
-   main action is large and centred; everything else is quieter.
+   main action is large and centred; everything else is quieter. Boxes are empty: no example
+   or description as hint text. A box with no visible label gets a one- or two-word name as its
+   hint (Name, Who, Notes); search boxes keep "Search…" or "Find a …".
 
 ## Tokens
 
@@ -109,12 +111,16 @@ buttons. Do not decorate headings with them.
   you came from.
 - **Entry page.** The title, the question under it, and one quiet line (state, start date and the
   entry's context, such as Cell line KC-2 · Passage P6). Two buttons: History and the main action,
-  Add note (a ghost button on the Reading tab, where Save this reading is the main action). Below it tabs: Overview, Notes, Advice, Figures, Reading and
+  Add note (a ghost button on the Reading tab, where Save reading is the main action). Below it tabs: Overview, Notes, Advice, Figures, Reading and
   Claims. Overview shows the latest note, the next step and the latest advice and
   reading as bordered tiles. Each tab's form stays folded until it is needed. Figures has one
   + Add, a dialog with a From file and From GitHub switch; a microscope file (ND2, CZI, LIF) is
   stored whole and shown by its name, type and size. With agentic assistance on, Suggest a layout
-  sits beside it and its advice can be saved to notes.
+  sits beside it and its advice can be saved to notes. The Reading tab follows the scientific
+  method: one form, with no heading of its own, of Hypothesis, Results, Conclusion, Unexpected results,
+  Deviations from protocol and Next experiment (Results and Conclusion are required), and a
+  Confidence switch. Once a reading is saved, the form for another sits folded under New reading.
+  A saved reading shows its Conclusion first and the other parts under the same names.
 - **New entry** is a small quiet `+ New` beside the Research log heading, with New folder beside
   it. `C` and the palette reach it too; from a folder's page it starts in that folder.
 - **Settings.** Tabs: Connections (Connections, AI and Transcription: the on-device model with its

@@ -81,7 +81,7 @@ function freezerView() {
       ${FIND ? `<span class="tiny muted">${hits.length} found</span>` : ""}
     </div>
     ${FORM === "store" ? `<div class="fz-form">
-      <input id="fz-sname" placeholder="Name, e.g. -80 freezer A">
+      <input id="fz-sname" placeholder="Name">
       <select id="fz-stype">${TYPES.map((x) => `<option>${x}</option>`).join("")}</select>
       <input id="fz-sloc" placeholder="Room">
       <button id="fz-addstore">Add</button><button class="ghost" data-cancel>Cancel</button>
@@ -151,7 +151,7 @@ function pickPanel() {
         <button id="fz-thaw">${EXP ? `Take out for "${esc(EXP.title)}"` : "Take out"}</button>
         <button class="ghost" id="fz-savev">Save notes</button>
         <span class="row fz-move"><select id="fz-movebox">${boxes.map((b) => `<option value="${b.id}" ${b.id === box.id ? "selected" : ""}>${esc(b.sname)}, ${esc(b.label)}</option>`).join("")}</select>
-        <input id="fz-movepos" placeholder="e.g. B4">
+        <input id="fz-movepos" placeholder="Position">
         <button class="ghost" id="fz-move">Move</button></span>
       </div>
       <div class="err tiny" id="fz-perr"></div>

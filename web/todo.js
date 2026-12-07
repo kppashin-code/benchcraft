@@ -101,7 +101,7 @@ function everything() {
             <input type="checkbox" data-done="${t.id}" ${t.status === "done" ? "checked" : ""} aria-label="Done">
             ${lead(t)}<span class="td-name ${t.status === "done" ? "struck" : ""}" data-open="${t.id}">${esc(t.title) || "Untitled"}</span>${meta(t)}${tools(t)}
           </div>
-          ${o ? `<textarea class="td-body" data-body="${t.id}" rows="3" placeholder="Notes, links, sub-steps">${esc(t.body)}</textarea>` : ""}
+          ${o ? `<textarea class="td-body" data-body="${t.id}" rows="3" placeholder="Notes" aria-label="Notes">${esc(t.body)}</textarea>` : ""}
         </div>`;
       }).join("")}
       <button class="td-new inline" data-new="${st}">+ New task</button></div>` : ""}
@@ -271,7 +271,7 @@ function openPage(id) {
       <div><label>Due</label><input id="tp-due" type="date" value="${esc(t.due)}"></div>
       <div><label>Linked entry</label><select id="tp-exp"><option value="">none</option>${EXPS.map((e) => `<option value="${e.id}" ${e.id === t.experiment_id ? "selected" : ""}>${esc(e.title)}</option>`).join("")}</select></div>
     </div>
-    <label>Notes</label><textarea id="tp-body" rows="10" placeholder="Steps, links, who to ask">${esc(t.body)}</textarea>
+    <label>Notes</label><textarea id="tp-body" rows="10">${esc(t.body)}</textarea>
     <div class="row" style="margin-top:14px">
       <button id="tp-save">Save</button>
       ${t.experiment_id ? `<button class="ghost" id="tp-go">Open the entry</button>` : ""}

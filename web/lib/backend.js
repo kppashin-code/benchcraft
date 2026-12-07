@@ -505,7 +505,7 @@ route("POST", "/commitments/{id}/challenge", async ({ id }) => {
 });
 route("POST", "/experiments/{id}/commitments", async ({ id }, b) => {
   need("experiment", id, "experiment");
-  if (!(b.observed || "").trim() || !(b.interpretation || "").trim()) fail("You need what you saw and what you make of it. Everything else is optional.");
+  if (!(b.observed || "").trim() || !(b.interpretation || "").trim()) fail("Fill in Results and Conclusion.");
   const c = await insChained("commitment", {
     experiment_id: Number(id), aim: b.aim || "", expected: b.expected || "", observed: b.observed, interpretation: b.interpretation,
     confidence: b.confidence ?? null, disconfirming: b.disconfirming || "", proposed_next: b.proposed_next || "", surprise: b.surprise || "", particular: b.particular || "", locked_at: now(),
