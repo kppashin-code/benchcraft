@@ -229,8 +229,18 @@
   // it and calls showModal() gets a page, with a breadcrumb back to where you were, the
   // sidebar item lit, and Esc to close. showAsDialog() keeps a real overlay for the few
   // things that are one: a confirmation or a short notice.
+  // Closing a page (Esc or the close button) goes back to the page you came from: the tool you
+  // left for this one, or else the main page underneath. Going anywhere else forgets that trail.
   function pageDialog() { return document.querySelector(".workspace > dialog.tool-page"); }
-  function closePage() { const d = pageDialog(); if (d && d.open && d.dataset.overlay !== "1") d.close(); }
+  let trail = [];
+  function closePage(goBack = false) {
+    const d = pageDialog();
+    if (!d || !d.open || d.dataset.overlay === "1") return;
+    const prev = goBack ? trail.pop() : null, rest = trail;
+    // The close event, which forgets the trail, fires after close() returns: reopen after it.
+    if (prev && prev.isConnected && !prev.hidden) d.addEventListener("close", () => { trail = rest; prev.click(); }, { once: true });
+    d.close();
+  }
   function wirePages() {
     const dlg = pageDialog();
     const ws = document.querySelector(".workspace");
@@ -292,6 +302,7 @@
       if (parentSep) parentSep.hidden = true;
       back = null;
       light(null); source = null;
+      trail = [];
     });
 
     // In the sidebar, a tool marks itself as the page's source; anything else leaves the page.
@@ -300,6 +311,11 @@
       const hit = e.target.closest(".nav-item, .log-item, .log-folder");
       if (!hit || hit.id === "btn-ai" || hit.id === "btn-search") return;
       if (hit.hasAttribute("data-opens-page")) {
+        // From one tool page to another: remember the one left, so closing comes back to it.
+        if (dlg.open && dlg.dataset.overlay !== "1" && source && source !== hit) {
+          const at = trail.indexOf(hit);
+          if (at >= 0) trail = trail.slice(0, at); else trail.push(source);
+        }
         source = hit;
         // Already on a tool page: the next tool replaces it in place, so reset it here.
         if (dlg.open && dlg.dataset.overlay !== "1") { dlg.classList.remove("wide"); dlg.scrollTop = 0; light(hit); }
@@ -308,7 +324,7 @@
       closePage();
     }, true);
     const x =document.getElementById("btn-close-page");
-    if (x) x.onclick = closePage;
+    if (x) x.onclick = () => closePage(true);
   }
 
   /* ------------------------------------------------------------- commands */
@@ -491,7 +507,7 @@
       const d = pageDialog();
       if (d && d.open) {
         e.preventDefault();
-        if (isTyping(e)) e.target.blur(); else closePage();
+        if (isTyping(e)) e.target.blur(); else closePage(true);
         return;
       }
     }

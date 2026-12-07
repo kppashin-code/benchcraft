@@ -15,14 +15,20 @@ import { showBench } from "./bench.js";
 import { openMap } from "./map.js";
 import { suggestFolder, filingIndex } from "./lib/filing.js";
 import { UNLINKABLE, connRow, AI_ROWS, CONN_ROWS, aiRow, KEY_SPEC, setFolded, keyRow, foldSec, unlinkAll, unlinkedNow, themeBody, connState, syncActs, connOk, connOff, connWait, settingsOpen, setErr, LOGIN, waitFor, wireSignOut, paintGoogle } from "./settings.js";
-import { voiceRows, modelLine, featuresBody, wireFeatures, connBad, connSub } from "./settings.js";
+import { voiceRows, termsRows, modelLine, featuresBody, wireFeatures, connBad, connSub } from "./settings.js";
+import { day, time, dayTime } from "./lib/dates.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const ul = (items, cls) =>
   `<ul class="ev ${cls}">${(items || []).map(i => `<li>${esc(i)}</li>`).join("")}</ul>`;
-const pad2 = (n) => String(n).padStart(2, "0");
+// The model's stock line for a possibility with no evidence either way; shown as nothing.
+const FILLER = /^nothing in the record speaks to this\.?$/i;
+const evList = (items, cls) => {
+  const real = (items || []).filter(i => !FILLER.test(String(i).trim()));
+  return real.length ? ul(real, cls) : "";
+};
 const SPIN = `<span class="spin"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor"
   stroke-width="2" stroke-linecap="round"><circle cx="8" cy="8" r="6" opacity=".25"/>
   <path d="M8 2a6 6 0 0 1 6 6"/></svg></span>`;
@@ -58,8 +64,6 @@ let SUGG = { context_keys: [], context_values: {}, terms: [] };
 const readPref = (k) => { try { return localStorage.getItem("bc." + k) === "1"; } catch { return false; } };
 let PREFS = { confidence: readPref("confidence") };
 function setPref(k, v) { PREFS[k] = v; try { localStorage.setItem("bc." + k, v ? "1" : "0"); } catch { /* storage blocked */ } }
-let PEN = { open: false, colour: "#021C45", size: 2.2, erase: false, strokes: [] };
-const INK_COLOURS = ["#021C45", "#1a56b8", "#a23b2c", "#24664f"];
 
 function strokeToPath(st) {
   const pts = st.points;
@@ -271,7 +275,7 @@ function renderLogPage() {
   const ctxLine = (e) => {
     const c = Object.entries(e.context || {}).filter(([, x]) => String(x ?? "").trim()).slice(0, 2)
       .map(([k, x]) => `${k.charAt(0).toUpperCase()}${k.slice(1)} ${x}`);
-    return c.map(esc).concat(`<span class="mono">${esc(e.created_at.slice(0, 10))}</span>`).join(" · ");
+    return c.map(esc).concat(esc(day(e.created_at))).join(" · ");
   };
   const row = (e) => {
     if (unfiled) {
@@ -286,12 +290,12 @@ function renderLogPage() {
     return `<div class="bn-row lg-row" draggable="true" data-open="${e.id}" role="button" tabindex="0">
       <span class="bn-name"><span>${esc(e.title)}</span>${e.question ? `<span class="lg-sub">${esc(e.question)}</span>` : ""}</span>
       <span class="lg-state ${cls}">${st}</span>
-      <span class="lg-date mono">${esc(e.created_at.slice(0, 10))}</span>
+      <span class="lg-date">${esc(day(e.created_at))}</span>
       ${trash(e)}
     </div>`;
   };
   const acts = unfiled ? (list.length ? `<button class="quiet sm" id="lg-file-all"${[...sugg.values()].some(Boolean) ? "" : " disabled"}>File all</button>` : "")
-    : `<div class="row">${folder ? `<button class="quiet sm" id="lg-remove">Remove</button><button class="quiet sm" id="lg-rename">Rename</button>` : ""}<button class="sm" id="lg-new">New entry</button></div>`;
+    : `<div class="row">${folder ? `<button class="ghost sm" id="lg-rename">Rename</button><button class="ghost sm" id="lg-remove">Remove</button>` : ""}<button class="sm" id="lg-new">New entry</button></div>`;
   $("#todoview").innerHTML = `<div class="td-wrap lg-page"><div class="bn">
     <div class="bn-head"><h2>${esc(title)}</h2>${acts}</div>
     ${folder ? `<div class="err" id="lg-err" role="alert" hidden></div>` : ""}
@@ -396,16 +400,6 @@ function renderStages() {
   $("#stages").innerHTML = "";
 }
 
-// Scrolls only the entry pane. scrollIntoView also scrolls hidden-overflow ancestors in the app's
-// WebKit view, which left the entry blank.
-function scrollMainTo(el, where = "center") {
-  const m = $("#main");
-  if (!m || !el) return;
-  const r = el.getBoundingClientRect(), mr = m.getBoundingClientRect();
-  const off = where === "center" ? Math.max(16, (mr.height - r.height) / 2) : 16;
-  m.scrollTo({ top: Math.max(0, m.scrollTop + r.top - mr.top - off), behavior: "smooth" });
-}
-
 async function openExperiment(id) {
   const other = !EXP || EXP.id !== id;
   if (other) ETAB = "overview";
@@ -444,15 +438,16 @@ async function reloadLog() {
 const ETABS = [["overview", "Overview"], ["notes", "Notes"], ["advice", "Advice"], ["figures", "Figures"], ["reading", "Reading"], ["claims", "Claims"]];
 let ETAB = "overview";
 const benchNotes = () => EXP.notes.filter(n => n.source !== "protocol");
-const shortDate = (iso) => { const d = new Date(String(iso || "").slice(0, 10) + "T12:00"); return isNaN(d) ? "" : d.toLocaleDateString([], { day: "numeric", month: "short" }); };
 
 function entryHead(c) {
   const notes = benchNotes().length, adv = (EXP.advice || []).length;
   const figs = (EXP.figures || []).length + (EXP.datasets || []).length, claims = (EXP.claims || []).length;
   const count = { notes, advice: adv, figures: figs, claims };
   const cap = (k) => String(k).charAt(0).toUpperCase() + String(k).slice(1);
-  const sum = [c ? "Reading saved" : "Running", EXP.created_at ? `started ${shortDate(EXP.created_at)}` : "",
-    ...Object.entries(EXP.context || {}).filter(([, v]) => String(v ?? "").trim()).map(([k, v]) => `${cap(k)} ${v}`)].filter(Boolean).map(esc).join(" · ");
+  // Each item keeps to one line; the line wraps only between items, the dot staying with the item before.
+  const sum = [c ? "Reading saved" : "Running", EXP.created_at ? `started ${day(EXP.created_at)}` : "",
+    ...Object.entries(EXP.context || {}).filter(([, v]) => String(v ?? "").trim()).map(([k, v]) => `${cap(k)} ${v}`)].filter(Boolean)
+    .map(s => `<span class="eh-i">${esc(s)}</span>`).join("&nbsp;· ");
   return `<div class="entry-head">
     <div class="eh-top">
       <div class="eh-title"><h2>${esc(EXP.title)}</h2>${EXP.question ? `<div class="eh-q">${esc(EXP.question)}</div>` : ""}<div class="eh-sum">${sum}</div></div>
@@ -462,27 +457,15 @@ function entryHead(c) {
   </div>`;
 }
 
-// What the next useful step is, so the overview always offers one thing to do.
-function nextStep(c) {
-  if (!benchNotes().length) return ["Write your first bench note", "Add note", "notes"];
-  if (!c) return ["Write your reading", "Start", "reading"];
-  const asked = (EXP.early_challenges || []).length + EXP.commitments.reduce((n, x) => n + x.challenges.length, 0);
-  if (AI && !asked) return ["Get a second opinion on your reading", "Open", "reading"];
-  if (!(EXP.claims || []).length) return ["Turn what you found into a claim", "Add claim", "claims"];
-  return ["Add what happened next", "Add note", "notes"];
-}
-
 function renderOverview(c) {
   const last = benchNotes().slice(-1)[0];
   const adv = (EXP.advice || []).slice(-1)[0];
-  const [step, label, tab] = nextStep(c);
   const tile = (title, body, go) => `<div class="ov-tile"><div class="ov-k">${title}</div>${body}${go ? `<div class="ov-go">${go}</div>` : ""}</div>`;
   return `<div class="ov-grid">
-      ${tile("Latest note", last ? `<div class="ov-v">${withHighlights(last.body)}</div><div class="ov-d">${shortDate(last.created_at)}${last.source === "voice" ? " · dictated" : ""}</div>` : `<div class="ov-v muted">None yet</div>`,
+      ${tile("Latest note", last ? `<div class="ov-v">${withHighlights(last.body)}</div><div class="ov-d">${day(last.created_at)}${last.source === "voice" ? " · dictated" : ""}</div>` : `<div class="ov-v muted">None yet</div>`,
         `<button class="link" data-etab-go="notes">All notes</button>`)}
-      ${tile("Next step", `<div class="ov-v">${step}</div>`, `<button class="ghost sm" data-etab-go="${tab}" data-etab-focus="1">${label}</button>`)}
       ${adv ? tile("Latest advice", `<div class="ov-v"><span class="pill">${esc(SOURCE_LABEL[adv.source_type] || adv.source_type)}</span> ${esc(adv.said)}</div>`, `<button class="link" data-etab-go="advice">All advice</button>`) : ""}
-      ${c ? tile("Reading", `<div class="ov-v">${esc((c.interpretation || "").slice(0, 220))}${(c.interpretation || "").length > 220 ? "…" : ""}</div><div class="ov-d">${shortDate(c.locked_at)}</div>`, `<button class="link" data-etab-go="reading">Open</button>`) : ""}
+      ${c ? tile("Reading", `<div class="ov-v">${esc((c.interpretation || "").slice(0, 220))}${(c.interpretation || "").length > 220 ? "…" : ""}</div><div class="ov-d">${day(c.locked_at)}</div>`, `<button class="link" data-etab-go="reading">Open</button>`) : ""}
     </div>`;
 }
 
@@ -527,12 +510,12 @@ function render() {
                 <button class="link" data-delannot="${a.id}">remove</button></div>`).join("")}
             </div>`).join("")}
         </div>` : ""}
-      <h3 ${EXP.notes.some(n => n.source === "protocol") ? `style="margin-top:20px"` : ""}>Bench notes</h3>
+      <h3 ${EXP.notes.some(n => n.source === "protocol") ? `style="margin-top:20px"` : ""}>Notes</h3>
       ${EXP.notes.filter(n => n.source !== "protocol").length
         ? EXP.notes.filter(n => n.source !== "protocol").map(n => `
             <div class="notes-row small">
               <div>${withHighlights(n.body)}
-                <span class="muted tiny">${n.source === "voice" ? "dictated, " : ""}${shortDate(n.created_at)}</span>
+                <span class="muted tiny">${n.source === "voice" ? "dictated, " : ""}${day(n.created_at)}</span>
                 ${(n.used || []).length ? `<div class="usechips">${n.used.map(u => `<span class="usechip" title="${u.counted ? "taken off the shelf" : "logged; the units do not match the bottle, so stock was not changed"}">&minus;${u.amount} ${esc(u.unit)} ${esc(u.name)}</span>`).join("")}</div>` : ""}
               </div>
               <button class="trash" data-delnote="${n.id}" title="Delete this note">${TRASH}</button>
@@ -540,8 +523,8 @@ function render() {
         : `<div class="small muted">None yet.</div>`}
       <div class="row" style="margin-top:10px">
         <input id="note" placeholder="Add an observation" list="note-terms">
-        ${REAGENTS.length ? `<select id="note-reagent" class="reagent-pick" aria-label="Add a reagent you used">
-          <option value="">+ reagent</option>
+        ${REAGENTS.length ? `<select id="note-reagent" class="reagent-pick" aria-label="Log reagent">
+          <option value="">Log reagent</option>
           ${REAGENTS.map(r => `<option value="${r.id}">${esc(r.name)}${r.amount_left != null ? ` (${r.amount_left}${esc(r.unit || "")} left)` : ""}</option>`).join("")}
         </select>` : ""}
         <datalist id="note-terms">
@@ -556,7 +539,7 @@ function render() {
     ${(EXP.cell_events || []).length ? `<div class="card"><h3>Cell lines</h3>
       ${EXP.cell_events.map(e => `<div class="small" style="margin-bottom:5px"><strong>${esc(e.line_name)}</strong>
         ${esc(e.type)}${e.passage ? `, P${esc(e.passage)}` : ""}${e.note ? `, ${esc(e.note)}` : ""}
-        <span class="muted tiny">${esc(shortDate(e.date || e.created_at))}</span></div>`).join("")}</div>` : ""}`)}
+        <span class="muted tiny">${esc(day(e.date || e.created_at))}</span></div>`).join("")}</div>` : ""}`)}
     ${sec("advice", renderAdvice())}
     ${sec("figures", `${renderFigures()}${renderDatasets()}${renderLinkedPapers()}`)}
     ${sec("reading", `${renderReading(c)}${c ? renderResolution(c, resp) : ""}${renderSecondOpinion()}`)}
@@ -568,14 +551,11 @@ function render() {
 
 function renderCommitment(c) {
   return `<div class="commitcard">
-    <div class="hd">
-      <span class="l">Conclusion</span>
-      <span class="p">${shortDate(c.locked_at)}</span>
-    </div>
+    <div class="hd">Conclusion &middot; ${esc(day(c.locked_at))}</div>
     <div style="font-size:15.5px;line-height:1.6">${withHighlights(c.interpretation)}</div>
-    ${c.confidence != null ? `<div class="meter">
+    ${c.confidence != null ? `<div class="meter" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${c.confidence}" aria-label="Confidence">
       <div class="bar"><div class="fill" style="width:${c.confidence}%"></div></div>
-      <div class="v">${c.confidence}% confidence</div>
+      <div class="v">Confidence ${c.confidence}%</div>
     </div>` : ""}
     <dl style="margin:0">
       ${c.aim ? `<dt>Aim</dt><dd>${esc(c.aim)}</dd>` : ""}
@@ -586,9 +566,9 @@ function renderCommitment(c) {
       ${c.particular ? `<dt>Deviations from protocol</dt><dd>${esc(c.particular)}</dd>` : ""}
       ${c.proposed_next ? `<dt>Next experiment</dt><dd>${esc(c.proposed_next)}</dd>` : ""}
     </dl>
-    <div class="tiny muted" style="margin-top:16px">
-      Saved ${c.locked_at.replace("T", " ").slice(0, 16)}.
-      <button class="link" data-claimfrom="reading" data-cid="${c.id}">stand behind this as a claim</button>
+    <div class="commit-foot">
+      <span class="tiny muted">Saved ${esc(dayTime(c.locked_at))}</span>
+      <button class="ghost sm" data-claimfrom="reading" data-cid="${c.id}">Make claim</button>
     </div>
   </div>`;
 }
@@ -612,14 +592,13 @@ function renderAdvice() {
   const list = EXP.advice || [];
   const opt = (a, v, l) => `<button class="wt ${a.stance === v ? "on" : ""}" data-adv="${a.id}" data-stance="${v}">${l}</button>`;
   return `<div class="card">
-    <h3>Advice</h3>
     ${list.map(a => `<div class="adv">
       <div class="row" style="gap:8px;flex-wrap:wrap"><span class="pill">${esc(SOURCE_LABEL[a.source_type] || a.source_type)}</span>${a.source_name ? `<span class="small"><strong>${esc(a.source_name)}</strong></span>` : ""}
-        <span class="tiny muted">${shortDate(a.created_at)}</span><span style="flex:1"></span><button class="link" data-advrm="${a.id}">remove</button></div>
+        <span class="tiny muted">${day(a.created_at)}</span><span style="flex:1"></span><button class="link" data-advrm="${a.id}">remove</button></div>
       <div style="margin-top:4px">${esc(a.said)}</div>
       ${a.their_reason ? `<div class="small muted">Their reason: ${esc(a.their_reason)}</div>` : `<div class="tiny muted">No reason given with it.</div>`}
       <div class="weigh">
-        <div class="row" style="gap:6px;flex-wrap:wrap">${opt(a, "moves", "This moves me")}${opt(a, "not", "This does not")}${opt(a, "unsure", "Not sure yet")}</div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">${opt(a, "moves", "Agree")}${opt(a, "not", "Disagree")}${opt(a, "unsure", "Undecided")}</div>
         <input class="weigh-why" data-advwhy="${a.id}" placeholder="Reason" value="${esc(a.my_reason || "")}">
       </div></div>`).join("")}
     <details ${list.length ? "" : "open"}><summary class="small">Add advice</summary>
@@ -697,14 +676,13 @@ function addFigure(mode = "file") {
   const eid = EXP.id;
   let file = null, url = "";
   const head = `<div class="fa-head"><h2>Add figure</h2>
-    <div class="chips lab-tabs" role="tablist">
-      <span class="chip fz-tab ${mode === "file" ? "on" : ""}" role="tab" tabindex="0" aria-selected="${mode === "file"}" data-figmode="file">From file</span>
-      <span class="chip fz-tab ${mode === "github" ? "on" : ""}" role="tab" tabindex="0" aria-selected="${mode === "github"}" data-figmode="github">From GitHub</span>
+    <div class="set-tabs" role="tablist">
+      <button role="tab" aria-selected="${mode === "file"}" class="${mode === "file" ? "on" : ""}" data-figmode="file">From file</button>
+      <button role="tab" aria-selected="${mode === "github"}" class="${mode === "github" ? "on" : ""}" data-figmode="github">From GitHub</button>
     </div></div>`;
   const wireHead = () => $("#modal-body").querySelectorAll("[data-figmode]").forEach(t => {
     const go = () => { if (t.dataset.figmode !== mode) { if (url) URL.revokeObjectURL(url); addFigure(t.dataset.figmode); } };
     t.onclick = go;
-    t.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
   });
   const acts = (add) => `<div class="fa-foot"><button class="quiet" data-close>Cancel</button>${add ? `<button id="fa-add" ${file && !FIG.fileProblem(file.name, file.size) ? "" : "disabled"}>Add</button>` : ""}</div>`;
   if (!modal.open || modal.dataset.overlay !== "1") modal.showAsDialog();
@@ -802,7 +780,7 @@ function renderReagentsUsed() {
   const rs = EXP.reagents || [];
   if (!rs.length) return "";
   return `<div class="card">
-    <h3>What went into this</h3>
+    <h3>Reagents used</h3>
     ${rs.map(u => `<div class="small" style="margin-bottom:6px">
       <strong>${esc(u.name)}</strong>${u.lot ? `, lot ${esc(u.lot)}` : ""}${
       u.concentration ? `, ${esc(u.concentration)}` : ""}${
@@ -814,120 +792,18 @@ function renderReagentsUsed() {
   </div>`;
 }
 
+// Handwritten notes saved before the pen was removed still show, and can be removed.
 function renderInk() {
   const notes = EXP.ink || [];
-  if (!PEN.open && !notes.length) return "";
-  return `
-    ${PEN.open ? `<div class="card penpad">
-      <h3>Written by hand</h3>
-      <canvas id="pad"></canvas>
-      <div class="pentools">
-        ${INK_COLOURS.map(c => `<button class="swatch ${PEN.colour === c && !PEN.erase ? "on" : ""}"
-          data-colour="${c}" style="background:${c}"></button>`).join("")}
-        <button class="ghost ${PEN.erase ? "on" : ""}" id="pen-erase">${
-          PEN.erase ? "Erasing" : "Erase"}</button>
-        <button class="ghost" id="pen-undo">Undo</button>
-        <button class="ghost" id="pen-clear">Clear</button>
-        <span style="flex:1"></span>
-        <button id="pen-save">Save note</button>
-      </div>
-      <div class="err tiny" id="pen-err"></div>
-    </div>` : ""}
-    ${notes.length ? `<div class="card">
+  if (!notes.length) return "";
+  return `<div class="card">
       <h3>Handwritten notes</h3>
       ${notes.map(n => `<div class="inknote">
         <button class="link rm" data-rmink="${n.id}">remove</button>
         ${inkSvg(n)}
-        <div class="tiny muted" style="padding:2px 4px 0">${shortDate(n.created_at)}</div>
+        <div class="tiny muted" style="padding:2px 4px 0">${day(n.created_at)}</div>
       </div>`).join("")}
-    </div>` : ""}`;
-}
-
-function wirePad() {
-  const cv = $("#pad");
-  if (!cv) return;
-  const dpr = window.devicePixelRatio || 1;
-  const rect = cv.getBoundingClientRect();
-  cv.width = Math.round(rect.width * dpr);
-  cv.height = Math.round(rect.height * dpr);
-  const ctx = cv.getContext("2d");
-  ctx.scale(dpr, dpr);
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-
-  const redraw = () => {
-    ctx.clearRect(0, 0, rect.width, rect.height);
-    for (const st of PEN.strokes) {
-      ctx.strokeStyle = st.colour;
-      ctx.lineWidth = st.size * (0.4 + meanPressure(st) * 1.2);
-      ctx.beginPath();
-      const pts = st.points;
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-      ctx.stroke();
-    }
-  };
-  redraw();
-
-  let drawing = false, cur = null;
-  const pos = (e) => {
-    const r = cv.getBoundingClientRect();
-    return [+(e.clientX - r.left).toFixed(1), +(e.clientY - r.top).toFixed(1),
-            +(e.pressure > 0 ? e.pressure : 0.5).toFixed(2)];
-  };
-
-  cv.onpointerdown = (e) => {
-    cv.setPointerCapture(e.pointerId);
-    const p = pos(e);
-    if (PEN.erase) {
-      const before = PEN.strokes.length;
-      PEN.strokes = PEN.strokes.filter(st =>
-        !st.points.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 14));
-      if (PEN.strokes.length !== before) redraw();
-      return;
-    }
-    drawing = true;
-    cur = { colour: PEN.colour, size: PEN.size, points: [p] };
-    PEN.strokes.push(cur);
-  };
-  cv.onpointermove = (e) => {
-    if (!drawing || !cur) return;
-    const p = pos(e);
-    const last = cur.points[cur.points.length - 1];
-    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 1.2) return;
-    cur.points.push(p);
-    ctx.strokeStyle = cur.colour;
-    ctx.lineWidth = cur.size * (0.4 + p[2] * 1.2);
-    ctx.beginPath();
-    ctx.moveTo(last[0], last[1]);
-    ctx.lineTo(p[0], p[1]);
-    ctx.stroke();
-  };
-  const stop = () => { drawing = false; cur = null; };
-  cv.onpointerup = stop;
-  cv.onpointercancel = stop;
-  cv.onpointerleave = stop;
-
-  $("#main").querySelectorAll("[data-colour]").forEach(b => b.onclick = () => {
-    PEN.colour = b.dataset.colour; PEN.erase = false; render();
-  });
-  $("#pen-erase").onclick = () => { PEN.erase = !PEN.erase; render(); };
-  $("#pen-undo").onclick = () => { PEN.strokes.pop(); render(); };
-  $("#pen-clear").onclick = () => { PEN.strokes = []; render(); };
-  $("#pen-save").onclick = async () => {
-    if (!PEN.strokes.length) { $("#pen-err").textContent = "Nothing written yet."; return; }
-    try {
-      EXP = await api(`/experiments/${EXP.id}/ink`, "POST",
-        { strokes: PEN.strokes, width: Math.round(rect.width), height: Math.round(rect.height) });
-      PEN.strokes = [];
-      render();
-      const err = $("#pen-err");
-      if (err) {
-        err.style.color = "var(--ok-ink)";
-        err.textContent = `Saved.`;
-      }
-    } catch (e) { $("#pen-err").textContent = e.message; }
-  };
+    </div>`;
 }
 
 function renderLinkedPapers() {
@@ -998,13 +874,13 @@ function renderSecondOpinion() {
       <div class="err" id="second-err"></div></div>` : ""}`;
 }
 
-// Under each possibility: does it move you, and why. Neither answer counts for more than the reason.
+// Under each possibility: likely, unlikely or can't tell, and why. Neither answer counts for more than the reason.
 function weighBox(ch, i) {
   const w = [...(ch.weighs || [])].reverse().find(x => x.index === i);
   const opt = (v, l) => `<button class="wt ${w && w.stance === v ? "on" : ""}" data-weigh="${ch.id}" data-i="${i}" data-stance="${v}">${l}</button>`;
   return `<div class="weigh">
-    <div class="row" style="gap:6px;flex-wrap:wrap">${opt("moves", "This moves me")}${opt("not", "This does not")}${opt("unsure", "Not sure yet")}
-      ${w && w.stance === "moves" ? `<button class="link" data-claimfrom="opinion" data-ch="${ch.id}" data-i="${i}">make it a claim</button>` : ""}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${opt("moves", "Likely")}${opt("not", "Unlikely")}${opt("unsure", "Can't tell")}
+      ${w && w.stance === "moves" ? `<button class="ghost sm" data-claimfrom="opinion" data-ch="${ch.id}" data-i="${i}">Make claim</button>` : ""}</div>
     <input class="weigh-why" data-why="${ch.id}:${i}" placeholder="Reason" value="${esc(w ? w.reason : "")}">
     ${w && w.stance !== "unsure" && (w.reason || "").trim().split(/\s+/).filter(Boolean).length < 4 ? `<div class="tiny" style="color:var(--amber)">Say why, in a few words.</div>` : ""}
   </div>`;
@@ -1015,13 +891,19 @@ function sinceLast(b) {
   return (b.since_last_time || []).length ? `<div class="hypo since"><div class="n">Since its last opinion</div>${ul(b.since_last_time, "q")}</div>` : "";
 }
 
+// "Possibility 1 · Technical": plain case, no leading zero.
+const possLabel = (e, i) => {
+  const k = String(e.kind || "").trim();
+  return `Possibility ${i + 1}${k ? ` &middot; ${esc(k.charAt(0).toUpperCase() + k.slice(1))}` : ""}`;
+};
+
 function renderOpinionOnly(ch) {
   const b = ch.blind;
-  return `<div class="sect-label">Second opinion &middot; ${ch.created_at.slice(0, 10)}</div>
-    ${b.explanations.map((e, i) => `<div class="hypo">
-      <div class="n">Possibility ${pad2(i + 1)} &middot; ${esc(e.kind)}</div>
+  return `<div class="sect-label">Second opinion &middot; ${esc(day(ch.created_at))}</div>
+    ${b.explanations.map((e, i) => `<div class="hypo poss">
+      <div class="n">${possLabel(e, i)}</div>
       <div class="body"><strong>${esc(e.label)}.</strong> ${esc(e.statement)}</div>
-      ${ul(e.supports, "pro")}${ul(e.contradicts, "con")}
+      ${evList(e.supports, "pro")}${evList(e.contradicts, "con")}
       <div class="kill">Ruled out by: ${esc(e.would_rule_out)}</div>${weighBox(ch, i)}</div>`).join("")}
 ${sinceLast(b)}${(b.questions_for_you || []).length ? `<div class="hypo qs"><div class="n">Questions for you</div>${ul(b.questions_for_you, "q")}</div>` : ""}
     <div class="hypo"><div class="n">What would distinguish these?</div>
@@ -1036,12 +918,12 @@ function renderChallenge(ch, c, resp) {
   const latest = EXP.commitments.length && c === EXP.commitments[EXP.commitments.length - 1] && ch === c.challenges[c.challenges.length - 1];
   const b = ch.blind, d = ch.divergence;
   return `
-  <div class="sect-label">Second opinion &middot; ${ch.created_at.slice(0, 10)}</div>
+  <div class="sect-label">Second opinion &middot; ${esc(day(ch.created_at))}</div>
   ${b.explanations.map((e, i) => `
-    <div class="hypo">
-      <div class="n">Possibility ${pad2(i + 1)} &middot; ${esc(e.kind)}</div>
+    <div class="hypo poss">
+      <div class="n">${possLabel(e, i)}</div>
       <div class="body"><strong>${esc(e.label)}.</strong> ${esc(e.statement)}</div>
-      ${ul(e.supports, "pro")}${ul(e.contradicts, "con")}
+      ${evList(e.supports, "pro")}${evList(e.contradicts, "con")}
       <div class="kill">Ruled out by: ${esc(e.would_rule_out)}</div>
       ${weighBox(ch, i)}
     </div>`).join("")}
@@ -1169,19 +1051,18 @@ function renderResolution(c, resp) {
   const r = c.resolution;
   const settled = r && r.verdict !== "unresolved";
   if (settled) {
-    const words = { held: "held up", partly: "partly held up", overturned: "was overturned" };
+    const words = { held: "Held", partly: "Partly held", overturned: "Overturned" };
     return `<div class="locked">
-      <div class="stamp">How it turned out</div>
-      <div>Your interpretation ${esc(words[r.verdict] || r.verdict)}.${
-        c.confidence != null ? ` You were ${c.confidence}/100 confident.` : ""}</div>
+      <div class="stamp">Outcome</div>
+      <div>${esc(words[r.verdict] || r.verdict)}${c.confidence != null ? ` &middot; confidence ${c.confidence}%` : ""}</div>
       ${r.notes ? `<div class="small muted" style="margin-top:6px">${esc(r.notes)}</div>` : ""}
-      <div class="tiny muted" style="margin-top:8px">Recorded ${r.created_at.slice(0, 10)}.</div>
+      <div class="tiny muted" style="margin-top:8px">Recorded ${esc(day(r.created_at))}</div>
     </div>`;
   }
   const days = (Date.now() - Date.parse(c.locked_at)) / 86400000;
   if (!resp && !r && days < 3) return "";
   return `<div class="card">
-    <h3>How did it turn out?</h3>
+    <h3>Outcome</h3>
     ${r ? `<p class="small muted" style="margin-top:-4px">You marked this unresolved before.</p>` : ""}
     <label>Verdict</label>
     <select id="v-verdict">
@@ -1282,7 +1163,7 @@ function renderDataRail() {
       const files = await api(`/drive/search?q=${encodeURIComponent($("#dr-q").value)}`);
       $("#dr-out").innerHTML = files.length ? files.map(f => `<div class="paper">
         <div class="pt">${esc(f.title)}</div>
-        <div class="pm">${f.mimeType.includes("spreadsheet") ? "Sheet" : "file"}${f.modifiedTime ? `, ${f.modifiedTime.slice(0, 10)}` : ""}
+        <div class="pm">${f.mimeType.includes("spreadsheet") ? "Sheet" : "file"}${f.modifiedTime ? `, ${esc(day(f.modifiedTime))}` : ""}
           ${EXP ? ` <button class="link" data-attach="${esc(f.id)}">attach here</button>` : ""}</div></div>`).join("")
         : `<span class="small muted">Nothing found.</span>`;
       $("#dr-out").querySelectorAll("[data-attach]").forEach(b => b.onclick = async () => {
@@ -1347,7 +1228,7 @@ async function openDataView() {
           <td>${esc(d.folder_name || "")}</td>
           <td>${d.n_rows != null ? d.n_rows : ""}</td>
           <td>${esc(d.columns.filter(c => c.numeric).map(c => c.name).join(", "))}</td>
-          <td>${d.created_at.slice(0, 10)}</td>
+          <td>${esc(day(d.created_at))}</td>
         </tr>`).join("")}
       </table></div>`).join("")
       : `<div class="small muted">No data attached anywhere yet.</div>`}`;
@@ -1376,14 +1257,13 @@ function renderRefRail() {
         </div>` : ""}
       ${AI ? `<button class="ghost" id="g-detect" style="margin-top:18px;width:100%">Find terms</button>` : ""}
       <div class="err tiny" id="g-err"></div>
-      <div style="margin-top:16px">
-        <h3>Add your own</h3>
+      <details style="margin-top:16px"><summary class="small">Add term</summary>
         <div class="rail-form">
           <input id="g-term" placeholder="Term">
           <textarea id="g-plain" rows="2" placeholder="Definition"></textarea>
           <button class="ghost" id="g-add">Add</button>
         </div>
-      </div>
+      </details>
     </div>`;
 
   $("#rail").querySelectorAll("[data-term]").forEach(el => el.onclick = () => {
@@ -1502,9 +1382,7 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 function memoTime(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return "";
-  return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-    : d.toLocaleDateString([], { day: "numeric", month: "short" });
+  return d.toDateString() === new Date().toDateString() ? time(d) : day(d);
 }
 
 function memoText(r) {
@@ -1521,7 +1399,7 @@ const VKIND = {
   open_entry: ["arrow-up-right", "Opened"], entry_question: ["circle-help", "Question for"], new_folder: ["folder-plus", "New folder"], entry_folder: ["folder-input", "Moved"],
   todo: ["list-todo", "To-do"], todo_status: ["list-checks", "To-do"], todo_edit: ["pencil", "To-do changed"], todo_trash: ["trash-2", "To-do deleted"], save: ["check", ""], email: ["mail", "Email to"], command: ["arrow-up-right", "Opened"], answer: ["message-square", "Answer"],
 };
-const dueLabel = (d) => { const t = new Date(d + "T12:00"); return isNaN(t) ? d : t.toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" }); };
+const dueLabel = (d) => day(d) || d;
 
 function voiceAction(q, a, i) {
   const [ic, kind] = a.type === "save" && a.icon ? [a.icon, ""] : VKIND[a.type] || ["circle", ""];
@@ -2333,7 +2211,6 @@ function drawPaper(p) {
 }
 
 function wire(c, ch) {
-  wirePad();
   $("#main").querySelectorAll("[data-rmink]").forEach(el => el.onclick = async () => {
     EXP = await api(`/ink/${el.dataset.rmink}`, "DELETE");
     render();
@@ -2649,15 +2526,6 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
 
 $("#btn-new").onclick = () => newEntry();
 
-$("#btn-pen").onclick = () => {
-  if (!EXP) return;
-  PEN.open = !PEN.open;
-  if (PEN.open) ETAB = "notes";
-  $("#btn-pen").classList.toggle("on", PEN.open);
-  render();
-  if (PEN.open) scrollMainTo($("#pad"));
-};
-
 $("#btn-folder").onclick = async () => {
   const name = await askText("Folder name");
   if (!name) return;
@@ -2793,7 +2661,7 @@ async function openHistory() {
   modal.classList.remove("wide");
   const rows = await api(`/experiments/${EXP.id}/history`);
   $("#modal-body").innerHTML = `<h2>History</h2><p class="small muted">${esc(EXP.title)}</p>
-    <div class="hist">${rows.map(r => `<div class="hrow ${r.kind}"><span class="hdate">${esc(r.at.slice(0, 16).replace("T", " "))}</span>
+    <div class="hist">${rows.map(r => `<div class="hrow ${r.kind}"><span class="hdate">${esc(dayTime(r.at))}</span>
       <span class="hwhat">${esc(r.what)}</span>${r.detail ? `<span class="hdetail">${esc(r.detail.slice(0, 220))}</span>` : ""}</div>`).join("")}</div>`;
   modal.showModal();
 }
@@ -2974,7 +2842,6 @@ async function setPage(page) {
     $(id).toggleAttribute("aria-current", p === page);
   }
   paintLogOn();
-  $("#btn-pen").hidden = TODO_ON;
   if (page === "log") renderLogPage();
   if (page === "todo") await showTodos($("#todoview"), PROJECT.id, toEntry);
   if (page === "voice") { renderVoicePage(); refreshVocabulary(); }
@@ -3047,13 +2914,16 @@ async function openSettings() {
     ${foldSec("ai", "AI", `<div class="conn-list" id="set-ai" role="radiogroup" aria-label="Model">${AI_ROWS.map(([id, icon, name]) => aiRow(id, icon, name)).join("")}</div>${keyIn("ai")}`)}
     ${foldSec("voice", "Transcription", voiceRows(TSTATUS.size_mb || 574))}
     ${unlinkAll}
+    ${foldSec("terms", "Terms", termsRows())}
     <div class="err" id="set-err"></div>`,
     features: featuresBody(),
     theme: themeBody(theme),
   };
-  $("#modal-body").innerHTML = `<h2>Settings</h2>
+  // Left-aligned at the width of the other tool pages (the wide page, a 760px column).
+  modal.classList.add("wide");
+  $("#modal-body").innerHTML = `<div class="bn"><h2>Settings</h2>
     <div class="set-tabs" role="tablist">${tabs.map(([id, l]) => `<button role="tab" aria-selected="${SET_TAB === id}" class="${SET_TAB === id ? "on" : ""}" data-set-tab="${id}">${l}</button>`).join("")}</div>
-    ${body[SET_TAB]}`;
+    ${body[SET_TAB]}</div>`;
   if (!modal.open) modal.showModal();
   window.BenchShell?.paintIcons($("#modal-body"));
   $("#modal-body").querySelectorAll("[data-set-tab]").forEach(b => b.onclick = () => { SET_TAB = b.dataset.setTab; KEY_EDIT = ""; openSettings(); });
@@ -3321,6 +3191,7 @@ async function paintTerms() {
 // Terms: the whole list on its own page, the AI's picks marked as the model's.
 async function openTerms() {
   const terms = await transcriptionTerms();
+  modal.classList.add("wide");
   $("#modal-body").innerHTML = `<div class="bn">
     <div class="bn-head"><h2>Terms</h2><button class="ghost sm" id="terms-back" data-crumb-back>Settings</button></div>
     ${terms.length ? `<div class="bn-list">${terms.map(x => `<div class="bn-row terms-row"><span class="bn-name"><span>${esc(x.t)}</span></span>
@@ -3356,7 +3227,6 @@ const COMMANDS = [
     { id: "folder.rename", title: "Rename this folder", group: "Research log", icon: "pencil", when: onFolder, keepPage: true, run: () => renameFolder(LOGVIEW) },
     { id: "folder.remove", title: "Remove this folder", group: "Research log", icon: "folder-minus", when: onFolder, keepPage: true, run: () => confirmRemoveFolder(LOGVIEW) },
     { id: "entry.history", title: "History of this entry", group: "Research log", icon: "history", when: onEntry, run: openHistory },
-    { id: "entry.pen", title: "Draw with the pen", group: "Research log", icon: "pen-line", keywords: "ink sketch", when: onEntry, run: click("#btn-pen") },
     { id: "entry.delete", title: "Delete this entry", group: "Research log", icon: "trash-2", when: onEntry, run: () => confirmDeleteExperiment(EXP.id) },
     { id: "tool.calc", title: "Calculator", group: "Tools", icon: "calculator", keywords: "molarity dilution", keepPage: true, run: click("#btn-calc") },
     { id: "tool.bench", title: "Bench", group: "Tools", icon: "test-tubes", keywords: "reagents shelf stock", feature: "bench", keepPage: true, run: click("#btn-bench") },
@@ -3379,7 +3249,7 @@ window.BenchShell?.init({
   search: async (q) => {
     const ql = q.toLowerCase();
     const entries = LOG.filter(e => e.title.toLowerCase().includes(ql)).slice(0, 6).map(e => ({
-      group: "Entries", title: e.title, sub: e.created_at.slice(0, 10), icon: "file",
+      group: "Entries", title: e.title, sub: day(e.created_at), icon: "file",
       run: async () => { await setPage("notebook"); await openExperiment(e.id); },
     }));
     const seen = new Set(entries.map(e => e.title));

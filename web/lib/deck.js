@@ -1,5 +1,6 @@
 // Slides: the templates a deck starts from, the rows the page lists, and the prompt for the
 // suggestions agentic assistance offers beside a deck. Pure, so the local tests can run it.
+import { day } from "./dates.js";
 
 export const TEMPLATES = [
   { id: "plain", name: "Plain" },
@@ -10,13 +11,8 @@ export const TEMPLATES = [
 export const templateOf = (deck) => (TEMPLATES.some((t) => t.id === deck?.template) ? deck.template : "lab");
 export const templateName = (id) => (TEMPLATES.find((t) => t.id === id) || TEMPLATES[1]).name;
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-// "2026-12-02T10:00:00Z" as "2 Dec", in local time; the year only when it is not this one.
-export function shortDate(iso, today = new Date()) {
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return "";
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() !== today.getFullYear() ? ` ${d.getFullYear()}` : ""}`;
-}
+// A deck's date in the app's one style (lib/dates.js): "Dec 2", local time, the year only when it is not this one.
+export const shortDate = (iso, today = new Date()) => day(iso, today);
 
 // One line under each slide's title: its figure, its chart or its first bullet.
 export function slideLine(s) {

@@ -2,6 +2,7 @@
 import * as B from "./lib/backend.js";
 import { TOOLKITS, fieldsOf, toolkitCalc } from "./lib/toolkits.js";
 import { parse, evaluate, show, label } from "./lib/formula.js";
+import { unit as unitName, units } from "./lib/units.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -97,11 +98,11 @@ function drawCalc() {
   const kind = calcKind();
   const v = vals(kind);
   const unitCell = (unit) => {
-    if (!Array.isArray(unit)) return `<span class="calc-unit">${esc(unit || "")}</span>`;
+    if (!Array.isArray(unit)) return `<span class="calc-unit">${esc(units(unit || ""))}</span>`;
     const [key, type] = unit;
     const opts = type === "molar" ? MOLAR_UNITS : type === "seed" ? SEED_UNITS : VOL_UNITS;
     return `<select data-arg="${key}" aria-label="Unit">${opts.map(u =>
-      `<option ${u === v[key] ? "selected" : ""}>${esc(u)}</option>`).join("")}</select>`;
+      `<option value="${esc(u)}" ${u === v[key] ? "selected" : ""}>${esc(unitName(u))}</option>`).join("")}</select>`;
   };
   const row = ([key, label, , unit, opt]) => opt?.choice ? `
     <label for="calc-${key}">${esc(label)}</label>
@@ -138,8 +139,8 @@ function shell(left, wide = false) {
   const tabs = [...Object.entries(CALC_FORMS).map(([k, f]) => [k, f.label]), ["more", "More"], ["custom", "Custom"]];
   $("#modal-body").innerHTML = `<div class="bn calc">
     <div class="bn-head"><h2>Calculator</h2></div>
-    <div class="chips lab-tabs">${tabs.map(([k, label]) =>
-      `<span class="chip fz-tab ${k === CALC.kind ? "on" : ""}" data-kind="${k}">${esc(label)}</span>`).join("")}</div>
+    <div class="set-tabs" role="tablist">${tabs.map(([k, label]) =>
+      `<button role="tab" aria-selected="${k === CALC.kind}" class="${k === CALC.kind ? "on" : ""}" data-kind="${k}">${esc(label)}</button>`).join("")}</div>
     <div class="calc-body${wide ? " calc-one" : ""}">
       <div>${left}</div>
       ${wide ? "" : `<div id="calc-out"></div>`}
@@ -315,11 +316,11 @@ function drawOut() {
   const r = CALC.result;
   if (!r) { out.innerHTML = ""; return; }
   out.innerHTML = `<div class="calc-out">
-    <div class="ans">${esc(r.answer)}</div>
-    <div class="frm">${esc(r.formula)}</div>
+    <div class="ans">${esc(units(r.answer))}</div>
+    <div class="frm">${esc(units(r.formula))}</div>
     <div class="calc-foot">
       <details class="calc-steps" ${CALC.steps ? "open" : ""}><summary>Steps</summary>
-        <div class="stp">${(r.steps || []).map(esc).join("<br>")}</div></details>
+        <div class="stp">${(r.steps || []).map((x) => esc(units(x))).join("<br>")}</div></details>
       ${EXP ? `<button class="link" id="calc-save">Save to entry</button>` : ""}
     </div>
   </div>`;

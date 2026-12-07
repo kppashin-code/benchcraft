@@ -22,8 +22,8 @@ test("a slide's line is its figure, its chart or its first bullet; the cover cou
 
 test("short dates leave out this year", () => {
   const today = new Date(2026, 11, 6);
-  assert.equal(D.shortDate(new Date(2026, 11, 2, 10).toISOString(), today), "2 Dec");
-  assert.equal(D.shortDate(new Date(2025, 10, 24, 10).toISOString(), today), "24 Nov 2025");
+  assert.equal(D.shortDate(new Date(2026, 11, 2, 10).toISOString(), today), "Dec 2");
+  assert.equal(D.shortDate(new Date(2025, 10, 24, 10).toISOString(), today), "Nov 24, 2025");
   assert.equal(D.shortDate("nonsense", today), "");
 });
 
