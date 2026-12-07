@@ -1629,8 +1629,8 @@ export async function importOldNotebook(dump, { example = false } = {}) {
   const strip = (r, ...drop) => { const o = { ...r }; for (const k of ["id", ...drop]) delete o[k]; return o; };
   const parse = (v, d) => { try { return v ? JSON.parse(v) : d; } catch { return d; } };
 
-  // The example is dated relative to `as_of`; move it so that day is today and the week has content.
-  if (example && dump.as_of) dump = shiftDates(dump, Math.round((Date.parse(now().slice(0, 10)) - Date.parse(dump.as_of)) / 86400000));
+  // The example is dated relative to `as_of`; move it so that day is the local today and the week has content.
+  if (example && dump.as_of) dump = shiftDates(dump, Math.round((Date.parse(today()) - Date.parse(dump.as_of)) / 86400000));
   const empty = all("project").find((p) => ![...all("experiment"), ...all("folder"), ...all("reagent")].some((e) => e.project_id === p.id));
   for (const p of rows("projects")) {
     const mark = example ? { example: true, name: `Example: ${p.name}` } : { imported: true };
