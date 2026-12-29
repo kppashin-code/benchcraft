@@ -1,6 +1,6 @@
 [package]
 name = "benchcraft"
-version = "0.1.0"
+version = "0.1.2"
 description = "Benchcraft"
 authors = ["The Pashin Collective"]
 license = "MIT"
