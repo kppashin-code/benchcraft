@@ -152,7 +152,9 @@ footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
       </div>
 
       <p class="pnote">These builds are not code-signed yet, so the operating system will ask the first time.
-      On macOS, open Applications, right-click Benchcraft and choose Open. On Windows, choose More info, then Run anyway.
+      On macOS, drag Benchcraft to Applications, then run <code>xattr -dr com.apple.quarantine /Applications/Benchcraft.app</code>
+      in Terminal once; until the builds are notarised macOS calls the download &ldquo;damaged&rdquo; and right-click then Open will not clear it.
+      On Windows, choose More info, then Run anyway.
       You can also <a href="https://github.com/kppashin-code/benchcraft#build-it-yourself">build it yourself</a> from the source.</p>
     </section>
   </main>

@@ -60,6 +60,18 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The frozen Python server lands in Contents/Resources, and executables there
+          # break the bundle seal unless the bundle is signed. An unsealed, quarantined
+          # app is reported by macOS as "damaged and can't be opened" rather than merely
+          # unidentified, and right-click then Open does not clear that. "-" is an ad-hoc
+          # signature, which keeps the seal intact. Set the APPLE_* secrets to sign with a
+          # Developer ID and notarise, which is what removes the warning altogether.
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Benchcraft ${{ github.ref_name }}"

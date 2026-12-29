@@ -99,8 +99,10 @@ Pick your computer. These are the v0.1.0 installers, built from this repository 
 There is no App Store version. The builds are not code-signed yet, so the operating system asks
 the first time you open Benchcraft:
 
-- **macOS:** drag Benchcraft to Applications, then right-click it there and choose **Open**.
-  Opening it by double-click the first time gives an "unidentified developer" refusal instead.
+- **macOS:** drag Benchcraft to Applications. The first time, open Terminal and run
+  `xattr -dr com.apple.quarantine /Applications/Benchcraft.app`, then open it normally.
+  Until the builds are notarised macOS calls the download "damaged and can't be opened",
+  and right-click then **Open** does not clear that; removing the quarantine flag does.
 - **Windows:** SmartScreen shows a blue panel; choose **More info**, then **Run anyway**.
 
 ### Build it yourself
