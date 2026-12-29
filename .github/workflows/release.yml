@@ -57,21 +57,45 @@ jobs:
 
       - run: npm ci
 
+      # The frozen Python server lands in Contents/Resources, and executables there
+      # break the app bundle's seal unless the bundle is signed. An unsealed,
+      # quarantined app is reported by macOS as "damaged and can't be opened" rather
+      # than merely unidentified, and right-click then Open does not clear that.
+      #
+      # These are set here rather than in the step's env because the bundler reads
+      # APPLE_CERTIFICATE with env::var, which succeeds for a variable that is defined
+      # but empty. Writing `${{ secrets.APPLE_CERTIFICATE }}` straight into env always
+      # defines it, so with no secret configured the bundler tried to import an empty
+      # certificate and the macOS builds failed. Leaving it undefined is what makes the
+      # bundler skip the import and fall back to the ad-hoc signature.
+      - name: macOS signing
+        if: runner.os == 'macOS'
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID_SECRET: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD_SECRET: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID_SECRET: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$CERT" ]; then
+            echo "Developer ID signing: certificate present"
+            {
+              echo "APPLE_CERTIFICATE<<__EOF__"; echo "$CERT"; echo "__EOF__"
+              echo "APPLE_CERTIFICATE_PASSWORD=$CERT_PASSWORD"
+              echo "APPLE_SIGNING_IDENTITY=$SIGNING_IDENTITY"
+              echo "APPLE_ID=$APPLE_ID_SECRET"
+              echo "APPLE_PASSWORD=$APPLE_PASSWORD_SECRET"
+              echo "APPLE_TEAM_ID=$APPLE_TEAM_ID_SECRET"
+            } >> "$GITHUB_ENV"
+          else
+            echo "No certificate configured: signing the bundle ad-hoc"
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+          fi
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # The frozen Python server lands in Contents/Resources, and executables there
-          # break the bundle seal unless the bundle is signed. An unsealed, quarantined
-          # app is reported by macOS as "damaged and can't be opened" rather than merely
-          # unidentified, and right-click then Open does not clear that. "-" is an ad-hoc
-          # signature, which keeps the seal intact. Set the APPLE_* secrets to sign with a
-          # Developer ID and notarise, which is what removes the warning altogether.
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Benchcraft ${{ github.ref_name }}"
