@@ -8,7 +8,7 @@
 
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 [![Platforms: macOS, Windows, Linux](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-lightgrey.svg)](#platforms)
-[![Download: v0.1.2](https://img.shields.io/badge/download-v0.1.2-blue.svg)](https://github.com/kppashin-code/benchcraft/releases/latest)
+[![Download: v0.1.3](https://img.shields.io/badge/download-v0.1.3-blue.svg)](https://github.com/kppashin-code/benchcraft/releases/latest)
 
 </div>
 
@@ -82,19 +82,19 @@ Also in the app:
 
 ### Download
 
-Pick your computer. These are the v0.1.2 installers, built from this repository by
+Pick your computer. These are the v0.1.3 installers, built from this repository by
 [the release workflow](.github/workflows/release.yml); every file is also on the
 [releases page](https://github.com/kppashin-code/benchcraft/releases/latest).
 
 | Platform | Download |
 |---|---|
-| macOS, Apple silicon | [Benchcraft_0.1.2_aarch64.dmg](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.2/Benchcraft_0.1.2_aarch64.dmg) |
-| macOS, Intel | [Benchcraft_0.1.2_x64.dmg](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.2/Benchcraft_0.1.2_x64.dmg) |
-| Windows, installer | [Benchcraft_0.1.2_x64-setup.exe](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.2/Benchcraft_0.1.2_x64-setup.exe) |
-| Windows, MSI | [Benchcraft_0.1.2_x64_en-US.msi](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.2/Benchcraft_0.1.2_x64_en-US.msi) |
-| Linux, most distributions | [Benchcraft_0.1.2_amd64.AppImage](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.2/Benchcraft_0.1.2_amd64.AppImage) |
-| Linux, Debian and Ubuntu | [Benchcraft_0.1.2_amd64.deb](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.2/Benchcraft_0.1.2_amd64.deb) |
-| Linux, Fedora and RHEL | [Benchcraft-0.1.2-1.x86_64.rpm](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.2/Benchcraft-0.1.2-1.x86_64.rpm) |
+| macOS, Apple silicon | [Benchcraft_0.1.3_aarch64.dmg](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.3/Benchcraft_0.1.3_aarch64.dmg) |
+| macOS, Intel | [Benchcraft_0.1.3_x64.dmg](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.3/Benchcraft_0.1.3_x64.dmg) |
+| Windows, installer | [Benchcraft_0.1.3_x64-setup.exe](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.3/Benchcraft_0.1.3_x64-setup.exe) |
+| Windows, MSI | [Benchcraft_0.1.3_x64_en-US.msi](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.3/Benchcraft_0.1.3_x64_en-US.msi) |
+| Linux, most distributions | [Benchcraft_0.1.3_amd64.AppImage](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.3/Benchcraft_0.1.3_amd64.AppImage) |
+| Linux, Debian and Ubuntu | [Benchcraft_0.1.3_amd64.deb](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.3/Benchcraft_0.1.3_amd64.deb) |
+| Linux, Fedora and RHEL | [Benchcraft-0.1.3-1.x86_64.rpm](https://github.com/kppashin-code/benchcraft/releases/download/v0.1.3/Benchcraft-0.1.3-1.x86_64.rpm) |
 
 There is no App Store version. The builds are not code-signed yet, so the operating system asks
 the first time you open Benchcraft:
@@ -215,7 +215,7 @@ notebook on the public internet.
 
 ## Known issues and current limitations
 
-- **No download yet.** The v0.1.2 release is a draft; build from source on a Mac.
+- **No download yet.** The v0.1.3 release is a draft; build from source on a Mac.
 - **macOS only for now.** Windows and Linux are planned. A signed and notarised Mac download is
   planned too.
 - **Two notebooks.** `./run.sh` and the desktop app keep separate notebooks.
